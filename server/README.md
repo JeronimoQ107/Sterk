@@ -29,7 +29,7 @@ Con la app abierta en `http://127.0.0.1:8083` (`npm start` en la carpeta princip
 
 Las cuentas, la clave y el saldo los gestiona quien paga: nunca van en el repositorio ni en un chat.
 
-El servidor está publicado en `https://sterk-assistant.sterk-assistant.workers.dev` desde el 2026-12-23. Los pasos 2, 3, 4 y 6 ya están hechos, salvo subir la versión y publicar la app.
+El servidor está publicado en `https://sterk-assistant.sterk-assistant.workers.dev` desde el 2026-12-23. Los pasos de abajo ya están hechos; quedan como referencia para rehacerlo o cambiar la clave.
 
 1. En [platform.claude.com](https://platform.claude.com), crea la cuenta, añade saldo y crea una clave de API. Pon un límite de gasto mensual y deja desactivada la recarga automática. Los planes Max, Ultra y Team de Claude incluyen crédito mensual para la API: se reclama en claude.ai, en Ajustes → Facturación.
 2. Crea una cuenta gratuita en [Cloudflare](https://dash.cloudflare.com/sign-up).

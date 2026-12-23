@@ -28,7 +28,7 @@ Abre `http://127.0.0.1:8083`. Las pruebas usan almacenamiento y entorno simulado
 - Biblioteca de ejercicios personalizados, archivo de ejercicios y borrado de datos con confirmación.
 - Respaldo JSON V4, importación compatible con V1–V4 y migración del historial de V0.
 - Manifest, iconos y service worker con precaché de recursos para la PWA.
-- Asistente con Claude (IA-01), que responde a partir de los entrenamientos guardados. Su servidor está publicado, pero rechaza todas las preguntas hasta que tenga la clave y el código de acceso ([server/README.md](server/README.md)).
+- Asistente con Claude (IA-01), que responde a partir de los entrenamientos guardados. Se activa en Ajustes con un código de acceso y necesita su propio servidor ([server/README.md](server/README.md)).
 
 Pec Deck, Barbell Squat, Bench Press, Romanian Deadlift, Leg Extension, Lat Pulldown, T-Bar Row, Overhead Triceps Extension, Shoulder Press, Biceps Curl, Barbell Row, Pull-Up y Leg Press tienen ilustración; los demás muestran un icono. Todos ellos, menos Pec Deck, también tienen animación de la técnica en la pantalla del ejercicio («Ver técnica», plegada por defecto). El detalle del historial permite ajustar la fecha y eliminar datos, pero aún no editar peso y repeticiones guardados.
 
