@@ -1,0 +1,5 @@
+# Copia este archivo como .dev.vars para probar con Claude de verdad desde tu ordenador (npm run dev). Gasta saldo.
+ANTHROPIC_API_KEY=
+# Al menos 16 caracteres.
+ACCESS_CODE=
+ALLOWED_ORIGINS=http://127.0.0.1:8083

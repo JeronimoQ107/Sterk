@@ -11,6 +11,7 @@ import { exerciseOptions, overview, muscleGroupSets } from '../src/progress.js';
 import { createSnapshots } from '../src/snapshots.js';
 import { APP_VERSION } from '../src/version.js';
 import * as format from '../src/format.js';
+import { createAssistant } from '../src/assistant.js';
 
 const memory = new Map();
 globalThis.localStorage = { getItem: (key) => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value), removeItem: (key) => memory.delete(key) };
@@ -21,7 +22,7 @@ function setup() {
   const handlers = {}, notices = [], dialogs = [], asked = [], answer = { accept: true };
   const app = { innerHTML: '', addEventListener: (type, fn) => { handlers[type] = fn; }, querySelector: () => null };
   const dummy = { addEventListener() {}, classList: { add() {}, remove() {} } };
-  const context = vm.createContext({ ...data, ...sets, ...format, ...motion, icon, checkMark, homeDashboard, progressDashboard, settingsDashboard, plural, metricsRow, segmented, exerciseOptions, createSnapshots, APP_VERSION, bindWeightControl() {}, bindRepsControl() {}, bindFolds() {}, bindChart() {}, chartState: () => null, morphChart() {},
+  const context = vm.createContext({ ...data, ...sets, ...format, ...motion, icon, checkMark, homeDashboard, progressDashboard, settingsDashboard, plural, metricsRow, segmented, exerciseOptions, createSnapshots, APP_VERSION, createAssistant, bindWeightControl() {}, bindRepsControl() {}, bindFolds() {}, bindChart() {}, chartState: () => null, morphChart() {},
     // UX-04: las confirmaciones se aceptan y los avisos se anotan; las hojas no se abren de verdad.
     showSheet() {}, ask: (options, accept) => { asked.push(options); if (answer.accept) accept(); }, notice: (text) => notices.push(text), storage, structuredClone, console, crypto: globalThis.crypto,
     document: { querySelector: (selector) => selector === '#app' ? app : selector === 'dialog[open]' ? null : dummy, querySelectorAll: () => [], body: { append() {} },

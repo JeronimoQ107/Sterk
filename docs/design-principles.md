@@ -69,10 +69,18 @@ Es la referencia del resto de la app. Maqueta aprobada en la revisión del 2026-
 - Si el ejercicio tiene animación, bajo el título hay una fila «Ver técnica» en `--accent` (decidido el 2026-11-20). Está plegada por defecto para no empujar las series; al abrirla muestra la animación sobre `--surface` y una nota breve sobre el color. Con movimiento reducido no se reproduce sola.
 - Sin botón "Registrar ejercicio" (decidido el 2026-11-19): al marcar la última serie con repeticiones se registra y pasa al siguiente pendiente; al salir del ejercicio por cualquier vía con alguna serie o lado marcado, se registra lo marcado; sin nada marcado queda pendiente. Finalizar sigue siendo una acción explícita y se bloquea mientras haya ejercicios pendientes sin nada marcado.
 
+## Asistente (IA-01)
+
+- La pregunta va en una burbuja gris a la derecha; la respuesta, como texto normal a todo el ancho, sin burbuja, avatar ni nombre. Una rutina usa las mismas listas agrupadas que el resto de la app, una por día.
+- Al preguntar, la pregunta sube arriba y la respuesta crece hacia abajo sin mover la pantalla mientras se lee.
+- El botón relleno es enviar; mientras responde, pasa a detener. Los fallos se explican bajo la pregunta, con «Reintentar».
+- Nada de destellos, degradados ni iconos de varita para indicar que es IA.
+
 ## Iconos, barras y hojas (UI-03)
 
 - Iconos de Phosphor (`src/icons.js`), de trazo; rellenos solo en la pestaña activa. Siempre acompañados de texto, salvo en la barra de pestañas y en botones de uso conocido (volver, cerrar, `⋯`), que llevan nombre accesible.
 - Barra de pestañas flotante solo con iconos, redondeada y casi opaca, en una capa sobre el contenido. Sin desenfoque: en un iPhone se recalcula en cada fotograma. Las pantallas dejan sitio al final para que no tape la última fila.
+- Asistente (IA-01): botón redondo separado, a la derecha de la barra de pestañas, porque abre una pantalla aparte con volver. Solo aparece si está activado.
 - Acciones al pie (anterior y siguiente, selección del constructor): `ui-dock`, con el mismo estilo flotante.
 - Menús, selectores y confirmaciones: hoja inferior (`showSheet`, `ask`, `notice`). Nada de `alert()` ni `confirm()`. El botón dice la acción («Eliminar»), y las que borran datos van en `--danger`.
 

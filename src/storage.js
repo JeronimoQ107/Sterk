@@ -11,6 +11,11 @@ const KEYS = Object.freeze({
 
 const LEGACY_ENTRIES_KEY = "gym-tracker:v0:workout-entries";
 
+// IA-01: código de acceso y última conversación del asistente. No son datos de entrenamiento: van fuera de KEYS para
+// que no entren en respaldos ni copias automáticas (el código es personal) ni puedan bloquear el resto de la app.
+const ASSISTANT_CODE_KEY = "sterk:v1:assistant-code";
+const ASSISTANT_CHAT_KEY = "sterk:v1:assistant-chat";
+
 const KEY_LABELS = Object.freeze({
   [KEYS.entries]: "historial de ejercicios",
   [KEYS.activeSession]: "sesión en curso",
@@ -519,6 +524,19 @@ export const storage = {
   },
   getSettings() { return { trackingMode: "exercise", ...read(KEYS.settings, {}) }; },
   saveSettings(settings) { return write(KEYS.settings, { trackingMode: "exercise", ...readForUpdate(KEYS.settings, {}), ...settings }); },
+  // IA-01: texto simple, sin JSON que se pueda dañar. Una cadena vacía desactiva el asistente en este dispositivo.
+  getAssistantCode() { try { return localStorage.getItem(ASSISTANT_CODE_KEY) || ""; } catch { return ""; } },
+  saveAssistantCode(code) { if (code) localStorage.setItem(ASSISTANT_CODE_KEY, code); else localStorage.removeItem(ASSISTANT_CODE_KEY); },
+  // La conversación se puede volver a pedir: si no se lee, se empieza otra, y si no cabe, se sigue sin guardarla.
+  getAssistantChat() {
+    try {
+      const turns = JSON.parse(localStorage.getItem(ASSISTANT_CHAT_KEY) || "[]");
+      return Array.isArray(turns) ? turns.filter((turn) => isRecord(turn) && ["id", "question", "reply", "status"].every((field) => typeof turn[field] === "string")) : [];
+    } catch { return []; }
+  },
+  saveAssistantChat(turns) {
+    try { if (turns.length) localStorage.setItem(ASSISTANT_CHAT_KEY, JSON.stringify(turns)); else localStorage.removeItem(ASSISTANT_CHAT_KEY); } catch { /* sin espacio o sin acceso */ }
+  },
   exportData() {
     const backup = { app: "Sterk", version: 4, exportedAt: new Date().toISOString(), entries: this.getEntries(), completedSessions: this.getCompletedSessions(), activeSession: this.getActiveSession(), settings: this.getSettings(), customExercises: read(KEYS.customExercises, []) };
     // Si alguna clave no se puede leer, la copia incluye su texto original para poder recuperarla a mano.
@@ -550,6 +568,6 @@ export const storage = {
   },
   clearAll() {
     commit(Object.values(KEYS).map((key) => [key, undefined]));
-    localStorage.removeItem(LEGACY_ENTRIES_KEY);
+    [LEGACY_ENTRIES_KEY, ASSISTANT_CODE_KEY, ASSISTANT_CHAT_KEY].forEach((key) => localStorage.removeItem(key));
   },
 };

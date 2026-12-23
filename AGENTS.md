@@ -28,6 +28,7 @@ Las instrucciones del usuario prevalecen. Actualiza los documentos afectados cua
 - Marcar el último ejercicio no finaliza el entrenamiento. El cierre es explícito y la sesión activa debe poder recuperarse.
 - Los lados izquierdo/derecho se registran independientemente; una pareja con algún lado completado cuenta como una serie. Una serie o lado marcado con cero repeticiones se conserva, pero no cuenta en ningún sitio: usa `countsPart` y `countsSet` de `sets.js`, no `completed` a solas ni el `setCount` guardado (MET-01).
 - Si cambian rutas o recursos de la aplicación, revisa imports y precaché del service worker. La versión aparece en `package.json`, `CACHE_NAME` de `service-worker.js` y `APP_VERSION` en `src/version.js` (texto de Ajustes); mantenlas iguales (`npm test` lo comprueba, igual que la lista de precaché). Cualquier cambio de código publicado necesita subir la versión: sin ello el iPhone no descarga la actualización. Cambios solo documentales no requieren incrementar la versión ni la caché.
+- El asistente (IA-01) solo lee: ni `assistant.js` ni el servidor modifican entrenamientos. La clave de Claude vive únicamente en el servidor; el código de acceso no va en respaldos ni en el repositorio. Las cuentas salen de `training-summary.js`, no del modelo. Las pruebas de `server/` no llaman a Claude: cualquier prueba con la API real gasta saldo y necesita autorización.
 - Evita introducir dependencias, frameworks o abstracciones grandes para cambios pequeños.
 
 ## Datos de quienes prueban la app
@@ -48,6 +49,8 @@ Desde noviembre de 2026, varias personas usan Sterk instalada en su iPhone. Sus 
 npm start
 npm test
 ```
+
+Si cambias `server/`, ejecuta también `npm --prefix server test` (antes, `npm --prefix server install`).
 
 El servidor usa `http://127.0.0.1:8083`. Las pruebas usan almacenamiento y entorno simulados; no sustituyen pruebas táctiles, instalación, actualizaciones u operación offline en Safari de un iPhone físico.
 

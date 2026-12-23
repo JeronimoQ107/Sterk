@@ -15,11 +15,12 @@ import { paint, transition, transitionKind, afterPause, sweep, slideIn, fadeIn, 
 import { showSheet, ask, notice } from "./sheet.js";
 import { bindChart, chartState, morphChart } from "./progress-chart.js";
 import { escapeHtml, formatNumber, formatTotal } from "./format.js";
+import { createAssistant } from "./assistant.js";
 
 const app = document.querySelector("#app");
 const toast = document.querySelector("#toast");
 const importInput = document.querySelector("#import-data");
-const state = { view: "home", session: null, exerciseIndex: 0, historySessionId: null, historyFilter: "all", historyQuery: "", completion: null, updateWaiting: false, builderSelection: [], builderQuery: "", adding: false };
+const state = { view: "home", session: null, exerciseIndex: 0, historySessionId: null, historyFilter: "all", historyQuery: "", completion: null, updateWaiting: false, builderSelection: [], builderQuery: "", adding: false, assistantFrom: "home" };
 
 const uid = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 const capitalize = (text) => text.charAt(0).toLocaleUpperCase("es-CO") + text.slice(1);
@@ -183,6 +184,7 @@ app.addEventListener("toggle", (event) => {
 }, true);
 
 app.addEventListener("input", (event) => {
+  if (assistant.handleInput(event)) return;
   if (event.target.id === "history-search") {
     state.historyQuery = event.target.value;
     renderHistory();
@@ -252,7 +254,7 @@ const TABS = [["home", "Inicio", "home"], ["history", "Historial", "history"], [
 function renderShell(content, active = "") {
   content = content.replace(/^<section[^>]*>/, (opening) => `${opening}${storageWarning()}`);
   // UI-03: barra flotante solo con iconos; los nombres quedan para VoiceOver.
-  const tabs = ["exercise", "complete", "builder"].includes(state.view) ? "" : `<nav class="bottom-nav" aria-label="Navegación principal">${TABS.map(([view, label, name]) => `<button data-view="${view}" class="${active === view ? "active" : ""}" ${active === view ? 'aria-current="page"' : ""}>${icon(name, active === view)}<span class="visually-hidden">${label}</span></button>`).join("")}</nav>`;
+  const tabs = ["exercise", "complete", "builder", "assistant"].includes(state.view) ? "" : `<nav class="bottom-nav" aria-label="Navegación principal">${TABS.map(([view, label, name]) => `<button data-view="${view}" class="${active === view ? "active" : ""}" ${active === view ? 'aria-current="page"' : ""}>${icon(name, active === view)}<span class="visually-hidden">${label}</span></button>`).join("")}</nav>${assistant.active() ? `<button class="nav-assistant" data-view="assistant" aria-label="Asistente">${icon("chat")}</button>` : ""}`;
   paint(app, `${content}${tabs}`, renderedView !== state.view);
   updateTimers();
 }
@@ -540,7 +542,15 @@ function renderHistoryDetail() {
 }
 
 function renderSettings() {
-  renderShell(`<section class="screen ui-screen settings-screen">${settingsDashboard(getHistorySessions(), storage.getExerciseCatalog().filter((exercise) => exercise.custom).length, state.snapshots)}</section>`, "settings");
+  renderShell(`<section class="screen ui-screen settings-screen">${settingsDashboard(getHistorySessions(), storage.getExerciseCatalog().filter((exercise) => exercise.custom).length, state.snapshots, assistant.settings())}</section>`, "settings");
+}
+
+// IA-01: el asistente lee los entrenamientos guardados; no puede modificarlos.
+const assistant = createAssistant({ app, storage, state, render, showToast, getSessions: getHistorySessions });
+function renderAssistant() {
+  if (!assistant.active()) { state.view = "home"; return render(); }
+  const [view, label] = TABS.find(([id]) => id === state.assistantFrom) || TABS[0];
+  renderShell(assistant.screen(view, label));
 }
 
 // DATA-03: copias automáticas. state.snapshots es null hasta cargarlas y "unavailable" si fallan.
@@ -622,7 +632,8 @@ function draw() {
   if (state.view === "history") renderHistory();
   if (state.view === "history-detail") renderHistoryDetail();
   if (state.view === "settings") renderSettings();
-  if (state.view !== renderedView) { renderedView = state.view; window.scrollTo(0, 0); }
+  if (state.view === "assistant") renderAssistant();
+  if (state.view !== renderedView) { renderedView = state.view; window.scrollTo(0, 0); if (state.view === "assistant") assistant.showLatest(); }
 }
 // UI-03: cambiar de vista se anima si el navegador lo permite; dentro de la misma vista solo se actualiza lo que cambió.
 function render() { transition(transitionKind(renderedView, state.view), draw); }
@@ -661,6 +672,7 @@ function exportData() {
 }
 
 app.addEventListener("submit", (event) => {
+  if (assistant.handleSubmit(event)) return;
   if (event.target.id === "history-date-form") {
     event.preventDefault();
     const localDate = String(new FormData(event.target).get("date") || "");
@@ -697,6 +709,7 @@ function afterSkip() {
 }
 
 app.addEventListener("click", handleClick);
+app.addEventListener("keydown", assistant.handleKey);
 // Las hojas (menú, selección) viven fuera de #app y reenvían aquí sus toques.
 function handleClick(event) {
   const historyFilter = event.target.closest("[data-history-filter]");
@@ -708,7 +721,8 @@ function handleClick(event) {
   const periodButton = event.target.closest("[data-period]");
   if (periodButton) { state.progressPeriod = periodButton.dataset.period; return renderProgress(); }
   const viewButton = event.target.closest("[data-view]");
-  if (viewButton) { state.view = viewButton.dataset.view; return render(); }
+  if (viewButton) { if (viewButton.dataset.view === "assistant") state.assistantFrom = state.view; state.view = viewButton.dataset.view; return render(); }
+  if (assistant.handleClick(event)) return;
   const restoreButton = event.target.closest("[data-restore-snapshot]");
   if (restoreButton) { restoreSnapshot(restoreButton.dataset.restoreSnapshot); return; }
   const archiveButton = event.target.closest("[data-archive-exercise]");
@@ -771,7 +785,7 @@ function handleClick(event) {
   if (action === "delete-session") ask({ title: "¿Eliminar este entrenamiento?", text: "Se borra completo, con todas sus series. No se puede deshacer.", action: "Eliminar", danger: true }, () => { const session = getHistorySessions().find((item) => item.id === state.historySessionId); if (session) storage.deleteSession(session.id, session.entries.map((entry) => entry.id)); state.view = "history"; render(); showToast("Entrenamiento eliminado"); });
   if (action === "export") exportData();
   if (action === "import") importInput.click();
-  if (action === "clear-data") ask({ title: "¿Borrar todos los datos?", text: "Se eliminan el historial, el entrenamiento en curso, los ejercicios propios y las preferencias de este dispositivo. No se puede deshacer.", action: "Borrar todo", danger: true }, () => { storage.clearAll(); goHome(); showToast("Todos los datos fueron eliminados"); });
+  if (action === "clear-data") ask({ title: "¿Borrar todos los datos?", text: "Se eliminan el historial, el entrenamiento en curso, los ejercicios propios y las preferencias de este dispositivo. No se puede deshacer.", action: "Borrar todo", danger: true }, () => { storage.clearAll(); assistant.reset(); goHome(); showToast("Todos los datos fueron eliminados"); });
   if (action === "update-app") location.reload();
 }
 

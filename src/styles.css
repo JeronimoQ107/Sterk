@@ -196,12 +196,19 @@ details.ui-group, .grouped-catalog { background: none; }
 /* ===== Barras flotantes ===== */
 /* Casi opacas y sin desenfoque: el contenido pasa por detrás sin recalcular nada en cada fotograma. */
 .bottom-nav { position: fixed; z-index: 6; bottom: var(--dock); left: 50%; display: flex; padding: 4px; border: 1px solid var(--bar-line); border-radius: var(--radius-full); background: var(--bar); box-shadow: 0 8px 28px var(--shade); transform: translateX(-50%); }
-.bottom-nav button { display: grid; place-items: center; width: 66px; min-height: 52px; padding: 0; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--muted); transition: background-color .25s; }
+.bottom-nav button { display: grid; place-items: center; width: var(--tab); min-height: 52px; padding: 0; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--muted); transition: background-color .25s; }
 .bottom-nav button:active { background: var(--press); transition-duration: 0s; }
 .bottom-nav button.active { color: var(--accent); }
 .bottom-nav button:focus-visible { outline-offset: -3px; }
 .bottom-nav .ui-icon { width: 27px; height: 27px; }
 .bottom-nav .active .ui-icon { animation: pop .48s var(--spring); }
+/* IA-01: botón del asistente, separado de las pestañas porque abre una pantalla aparte. Los dos juntos van centrados. */
+.nav-assistant { position: fixed; z-index: 6; bottom: var(--dock); left: calc(50% + 2 * var(--tab) - 22px); display: grid; place-items: center; width: 62px; height: 62px; padding: 0; border: 1px solid var(--bar-line); border-radius: 50%; background: var(--bar); color: var(--accent); box-shadow: 0 8px 28px var(--shade); transition: transform .4s var(--spring); }
+.nav-assistant:active { transform: scale(.94); transition-duration: .09s; }
+.nav-assistant .ui-icon { width: 27px; height: 27px; }
+.bottom-nav:has(+ .nav-assistant) { left: calc(50% - 35px); }
+.bottom-nav, .nav-assistant { --tab: 66px; }
+@media (max-width: 22.5rem) { .bottom-nav:has(+ .nav-assistant), .bottom-nav + .nav-assistant { --tab: 52px; } }
 .ui-dock { position: fixed; z-index: 5; right: 0; bottom: var(--dock); left: 0; display: flex; justify-content: space-between; align-items: center; gap: .75rem; width: min(100%, 32rem); margin: auto; padding: 0 var(--edge); pointer-events: none; transition: transform .5s var(--spring), opacity .2s; }
 .ui-dock.out { opacity: 0; transform: translateY(110px); visibility: hidden; transition: transform .3s ease-in, opacity .2s, visibility 0s .3s; }
 .ui-dock button { display: flex; align-items: center; gap: .35rem; min-width: 0; min-height: 54px; border: 0; border-radius: var(--radius-full); box-shadow: 0 8px 28px var(--shade); font-size: var(--size-sub); pointer-events: auto; }
@@ -399,6 +406,40 @@ html[data-nav] :is(.chart-reveal, .chart-reveal > svg, .chart-active), html[data
 
 .settings-screen .ui-row-main small { white-space: normal; }
 
+/* ===== Asistente (IA-01) ===== */
+.chat-nav { position: sticky; z-index: 4; top: 0; justify-content: space-between; margin: calc(-1 * max(.75rem, env(safe-area-inset-top))) calc(-1 * var(--edge)) 0; padding: max(.75rem, env(safe-area-inset-top)) var(--edge) 0; background: var(--bg); }
+.chat-new { min-width: 44px; justify-content: flex-end; padding: 0; }
+.chat-turn { padding: .75rem 0 1rem; scroll-margin-top: calc(44px + max(.75rem, env(safe-area-inset-top))); }
+/* La última pregunta puede subir hasta arriba aunque la respuesta sea corta. */
+.chat-turn:last-child { min-height: calc(100dvh - 44px - max(.75rem, env(safe-area-inset-top)) - 7rem - env(safe-area-inset-bottom)); }
+.chat-question { width: fit-content; max-width: 85%; margin: 0 0 1rem auto; padding: .625rem 1rem; border-radius: var(--radius-sheet); background: var(--surface-2); font-size: var(--size-body); line-height: 1.35; white-space: pre-line; overflow-wrap: anywhere; }
+.chat-reply { font-size: var(--size-body); line-height: 1.5; overflow-wrap: anywhere; }
+.chat-reply > :first-child { margin-top: 0; }
+.chat-reply p { margin: .75rem 0; }
+.chat-reply :is(ul, ol) { margin: .75rem 0; padding-left: 1.35rem; }
+.chat-reply li + li { margin-top: .4rem; }
+.chat-reply li::marker { color: var(--muted); }
+.chat-reply strong { font-weight: 600; }
+.chat-reply .ui-row { line-height: 1.3; }
+.chat-reply .ui-row .ui-muted { font-size: var(--size-sub); }
+.chat-note { margin: .75rem 0 0; color: var(--muted); font-size: var(--size-note); line-height: 1.4; }
+.chat-failed { font-size: var(--size-sub); }
+.chat-turn > .ui-pill { margin-top: .75rem; }
+.chat-waiting { display: flex; align-items: center; gap: .25rem; color: var(--muted); }
+.chat-waiting i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: chat-wait 1.2s infinite ease-in-out; }
+.chat-waiting i:first-of-type { margin-left: .25rem; }
+.chat-waiting i:nth-of-type(2) { animation-delay: .15s; }
+.chat-waiting i:nth-of-type(3) { animation-delay: .3s; }
+.chat-composer { align-items: flex-end; }
+.chat-composer textarea { flex: 1; min-width: 0; min-height: 54px; max-height: 9rem; padding: .9rem 4rem .9rem 1.25rem; border: 1px solid var(--bar-line); border-radius: 27px; background: var(--bar); color: var(--text); box-shadow: 0 8px 28px var(--shade); font: inherit; font-size: var(--size-body); line-height: 1.4; resize: none; outline: none; pointer-events: auto; }
+.chat-composer textarea::placeholder { color: var(--muted); opacity: 1; }
+.chat-composer textarea:focus { border-color: var(--accent); }
+.chat-composer .chat-send { position: absolute; right: calc(var(--edge) + 5px); bottom: 5px; display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
+.chat-composer textarea:placeholder-shown ~ .chat-send[type=submit] { background: var(--surface-2); color: var(--muted); }
+.sheet-form label { display: grid; gap: .3rem; margin: 0 .5rem; color: var(--muted); font-size: var(--size-note); }
+.sheet-form :is(input, select) { width: 100%; min-width: 0; min-height: 48px; padding: 0 1rem; border: 0; border-radius: var(--radius); background: var(--surface-2); color: var(--text); font-size: var(--size-body); }
+.sheet-form .ui-button:disabled { opacity: .6; }
+
 /* ===== Constructor ===== */
 .grouped-catalog { margin-top: 1rem; }
 .grouped-catalog .ui-empty { margin: 0; padding: 1rem; background: var(--surface); }
@@ -432,6 +473,7 @@ html[data-nav] :is(.chart-reveal, .chart-reveal > svg, .chart-active), html[data
 /* ===== Movimiento ===== */
 @keyframes pop { from { transform: scale(.7); } }
 @keyframes pop-in { from { opacity: 0; transform: scale(0); } }
+@keyframes chat-wait { 0%, 60%, 100% { opacity: .25; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
 @keyframes grow { from { transform: scaleX(0); } }
 @keyframes reveal-box { from { transform: translateX(-100%); } }
 @keyframes reveal-art { from { transform: translateX(100%); } }
@@ -456,12 +498,13 @@ html[data-nav] :is(.chart-reveal, .chart-reveal > svg, .chart-active), html[data
 ::view-transition { background: var(--bg); pointer-events: none; }
 ::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; }
 html[data-nav]:not([data-nav=fade]) .bottom-nav { view-transition-name: tabs; }
+html[data-nav]:not([data-nav=fade]) .nav-assistant { view-transition-name: assistant; }
 html[data-nav]:not([data-nav=fade]) .ui-dock { view-transition-name: dock; }
 html[data-nav] .toast.visible { view-transition-name: toast; }
-::view-transition-group(tabs), ::view-transition-old(tabs), ::view-transition-new(tabs) { animation: none; }
-::view-transition-old(tabs):not(:only-child) { display: none; }
-::view-transition-old(tabs):only-child, ::view-transition-old(dock):only-child { animation: dock-out .26s ease-in both; }
-::view-transition-new(tabs):only-child, ::view-transition-new(dock):only-child { animation: dock-in .5s .06s var(--spring) both; }
+::view-transition-group(tabs), ::view-transition-old(tabs), ::view-transition-new(tabs), ::view-transition-group(assistant), ::view-transition-old(assistant), ::view-transition-new(assistant) { animation: none; }
+::view-transition-old(tabs):not(:only-child), ::view-transition-old(assistant):not(:only-child) { display: none; }
+::view-transition-old(tabs):only-child, ::view-transition-old(assistant):only-child, ::view-transition-old(dock):only-child { animation: dock-out .26s ease-in both; }
+::view-transition-new(tabs):only-child, ::view-transition-new(assistant):only-child, ::view-transition-new(dock):only-child { animation: dock-in .5s .06s var(--spring) both; }
 html:is([data-nav=tab-next], [data-nav=tab-previous])::view-transition-old(root) { animation: fade-out .11s linear both; }
 html[data-nav=tab-next]::view-transition-new(root) { animation: nav-next .38s var(--soft) both; }
 html[data-nav=tab-previous]::view-transition-new(root) { animation: nav-previous .38s var(--soft) both; }

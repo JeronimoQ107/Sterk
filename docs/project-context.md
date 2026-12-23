@@ -15,7 +15,7 @@ Desde noviembre de 2026, varias personas cercanas la prueban instalada en sus iP
 5. Evitar servicios de pago cuando exista una alternativa gratuita razonable.
 6. Considerar Excel como exportación opcional para análisis, sin convertirlo en base de datos.
 
-## Estado implementado — 1.12.0
+## Estado implementado — 1.14.0
 
 - HTML, CSS y JavaScript vanilla, sin frameworks ni backend. Persistencia mediante una capa `storage` sobre `localStorage`.
 - Catálogo de **60 ejercicios predeterminados**, búsqueda por nombres y alias en español e inglés sin distinguir acentos, grupos musculares y categorías Push/Pull/Legs. Se pueden crear y archivar ejercicios personalizados.
@@ -30,6 +30,7 @@ Desde noviembre de 2026, varias personas cercanas la prueban instalada en sus iP
 - Historial por entrenamiento con detalles, cambio de fecha y eliminación. **Todavía no permite editar peso, repeticiones o series de una sesión finalizada**.
 - Inicio con acceso al último entrenamiento; Progreso con periodos de 30/90 días o todo el historial, actividad, rendimiento estimado, volumen, repeticiones, récords del periodo y series por grupo muscular.
 - Respaldo JSON **V4**, importación compatible con V1–V4 y migración del historial V0. Una clave ilegible se conserva sin sobrescribirla y la app avisa (DATA-02); un respaldo dañado se rechaza antes de escribir y los datos anteriores no cambian (DATA-01). Al abrir cada versión nueva se guarda una copia automática en el dispositivo; Ajustes conserva las tres últimas y permite restaurarlas y deshacer la restauración (DATA-03).
+- Asistente con Claude dentro de la app (IA-01, 1.14.0): chat que responde a partir de un resumen de los entrenamientos calculado por Sterk. Solo lee datos y solo envía el resumen cuando se le pregunta. Su servidor está escrito y probado con respuestas simuladas, pero **no está publicado**: la app publicada no lo muestra.
 - PWA con manifiesto, iconos y service worker para recursos offline. La validación completa en un iPhone físico sigue pendiente.
 
 ## Reglas de producto
@@ -44,7 +45,7 @@ Desde noviembre de 2026, varias personas cercanas la prueban instalada en sus iP
 
 ## Fuera de alcance actual
 
-Backend, autenticación, sincronización remota, Cloudflare Worker, Microsoft Graph, OneDrive, temporizadores manuales de ejercicio o descanso, RIR/RPE, velocidad de ejecución y analítica predictiva avanzada permanecen pospuestos. IndexedDB y la exportación CSV/XLSX son posibilidades futuras, no componentes implementados.
+Backend para los datos, autenticación, sincronización remota, Microsoft Graph, OneDrive, temporizadores manuales de ejercicio o descanso, RIR/RPE, velocidad de ejecución y analítica predictiva avanzada permanecen pospuestos. El único servidor es el del asistente (IA-01), que no guarda datos. IndexedDB y la exportación CSV/XLSX son posibilidades futuras, no componentes implementados.
 
 Las propuestas del análisis de la aplicación —plantillas, edición del historial, unidades y mejores comparaciones, entre otras— **no constituyen aprobación para implementarlas**. Su prioridad y estado se consultan en el roadmap.
 
@@ -74,3 +75,4 @@ Una mejora puede afectar varias carpetas y seguir siendo un solo objetivo. Se ut
 | 2026-11-24 | Una serie o lado marcado con 0 repeticiones se guarda, pero no cuenta en ningún sitio (MET-01). | Implementada en 1.9.3 |
 | 2026-11-24 | Interfaz premium (UI-03): fuente Archivo e iconos Phosphor copiados en el repositorio, animaciones sin librerías, barras flotantes (pestañas solo con iconos) y confirmaciones propias. Se conservan la paleta y la dirección iOS nativo. Aprobada con una maqueta antes de tocar el código. | Implementada en 1.11.0 |
 | 2026-11-24 | En el repositorio, solo las imágenes y animaciones ya renderizadas (`assets/exercises/`). Los archivos del modelo (`.blend`, scripts, atlas y documentación) se guardan en el PC, en la carpeta `Sterk-modelo`, con su propio historial de Git local. | Vigente |
+| 2026-12-23 | Añadir un asistente con Claude integrado en Sterk, sin salir de la app (IA-01). La suscripción de Claude no se puede usar dentro de otra app, así que se paga por uso con saldo prepago: Claude Haiku 5.5 para las consultas y Claude Sonnet 5.6 solo para rutinas, para mantener el coste cerca de cero. Requiere un servidor mínimo (Cloudflare Worker, plan gratuito) que guarda la clave; se entra con un código de acceso, al principio solo para quien paga. Cambia la decisión del 2026-09-02 de posponer el backend solo para este uso: los entrenamientos siguen únicamente en el teléfono. | Implementada en 1.14.0; servidor sin publicar |

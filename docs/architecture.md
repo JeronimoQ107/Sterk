@@ -1,14 +1,15 @@
 # Arquitectura de Sterk
 
-> Implementación revisada: **1.12.0, 2026-11-24**. Producto y decisiones: [project-context.md](project-context.md). Pendientes: [roadmap.md](roadmap.md). Flujo de desarrollo: [development-workflow.md](development-workflow.md).
+> Implementación revisada: **1.14.0, 2026-12-23**. Producto y decisiones: [project-context.md](project-context.md). Pendientes: [roadmap.md](roadmap.md). Flujo de desarrollo: [development-workflow.md](development-workflow.md).
 
 ## Implementación actual
 
 ```text
 iPhone / navegador → PWA vanilla → capa storage → localStorage
+                          └ solo al preguntar → servidor del asistente → API de Claude
 ```
 
-La aplicación utiliza HTML/CSS y módulos ES de JavaScript, sin framework, backend ni dependencias npm. `npm start` sirve la carpeta por HTTP y `npm test` ejecuta las pruebas con el runner de Node.
+La aplicación utiliza HTML/CSS y módulos ES de JavaScript, sin framework ni dependencias npm. El único servidor es el del asistente (`server/`, IA-01), que no guarda datos y tiene sus propias dependencias. `npm start` sirve la carpeta por HTTP y `npm test` ejecuta las pruebas con el runner de Node.
 
 | Archivo o carpeta | Responsabilidad |
 |---|---|
@@ -28,6 +29,10 @@ La aplicación utiliza HTML/CSS y módulos ES de JavaScript, sin framework, back
 | `src/motion.js` | Actualización de la pantalla sin reconstruirla (`paint`), cambios de vista animados (`transition`) y animaciones puntuales (UI-03). |
 | `src/sheet.js` | Hojas inferiores, confirmaciones y avisos propios en lugar de `confirm()` y `alert()` (UX-04). |
 | `src/progress-chart.js` | Recorrido táctil de la gráfica de Progreso y transformación de la línea. |
+| `src/training-summary.js` | Resumen de entrenamientos para el asistente: tendencias, estancamientos, equilibrio por grupo y preguntas sugeridas (IA-01). |
+| `src/assistant-client.js` | Dirección del servidor, elección de Haiku o Sonnet, envío, lectura de la respuesta por partes y mensajes de error. |
+| `src/assistant.js` | Pantalla del chat, conversación, perfil y sección de Ajustes. |
+| `server/` | Cloudflare Worker que guarda la clave de Claude ([server/README.md](../server/README.md)). |
 | `assets/fonts/` | Archivo (SIL OFL), variable en peso y ancho. Las licencias de la fuente y los iconos están en `docs/licencias/`. |
 | `assets/exercises/` | Imágenes del catálogo (`pec-deck.webp`, `barbell-squat.webp`, `bench-press.webp`, `romanian-deadlift.webp`, `leg-extension.webp`, `lat-pulldown.webp`, `t-bar-row.webp`, `overhead-triceps-extension.webp`, `shoulder-press.webp`, `biceps-curl.webp`, `barbell-row.webp`, `pull-up.webp`, `leg-press.webp`) y animaciones de la técnica en MP4, una por modo de color (`<ejercicio>-claro.mp4`, `<ejercicio>-oscuro.mp4`). Todas menos la de Pec Deck se renderizan con un modelo de Blender que se guarda fuera del repositorio. |
 | `service-worker.js` | Caché del shell y recursos offline. |
@@ -95,6 +100,15 @@ Se genera una observación por sesión, ejercicio y tipo de registro: sin lado a
 
 La gráfica alterna rendimiento, volumen o repeticiones; compara las dos últimas observaciones del periodo y los récords respetan ese filtro. Una sola observación no muestra tendencia. El eje vertical cubre el rango de los datos con entre tres y cinco marcas enteras (`chartScale`), no empieza en 0, y el rendimiento estimado se muestra en libras enteras; los cálculos conservan el valor exacto. Las fórmulas y límites se explican en un diálogo de ayuda.
 
+## Asistente (IA-01, desde 1.14.0)
+
+- **Qué viaja.** Cada pregunta envía el resumen de `trainingSummary`, las ocho últimas preguntas con respuesta y la nueva. No se envía nada antes de preguntar. El servidor no guarda ni registra el contenido.
+- **Quién calcula.** Sterk, con `progress.js` y `countsSet`/`countsPart` (MET-01). El modelo recibe cifras y conclusiones ya hechas, y sus instrucciones le prohíben calcular o suponer datos. El texto es idéntico durante el mismo día si los datos no cambian, así que la caché de Claude lo cobra al 10 % en las preguntas siguientes.
+- **Modelos.** La app envía `kind` (`chat` o `routine`) y el servidor elige modelo y límites. Las rutinas activan el reintento automático de la API si un filtro de seguridad las rechaza por error (`fallbacks`); Haiku no lo admite.
+- **Respuesta.** El Worker pasa los eventos SSE de Claude sin procesarlos: casi no usa CPU (el plan gratuito permite 10 ms) y detener la respuesta también la corta en Claude. La app muestra solo texto con formato básico; nunca interpreta HTML del modelo.
+- **Datos locales.** `sterk:v1:assistant-code` (texto simple) y `sterk:v1:assistant-chat` (última conversación, 20 preguntas como máximo) están fuera de `KEYS`: no entran en respaldos ni en copias automáticas y "Borrar todos los datos" los elimina. Son la excepción a DATA-02: una conversación ilegible se descarta, porque no es un dato de entrenamiento. El perfil va en `settings.assistantProfile` y sí se respalda.
+- **Acceso.** El servidor acepta solo los orígenes de `ALLOWED_ORIGINS` y un código de al menos 16 caracteres, y rechaza peticiones mal formadas o demasiado grandes antes de llamar a Claude. El límite de gasto real se pone en la consola de Claude.
+
 ## Respaldos y PWA
 
 La exportación JSON V4 incluye entradas, sesiones finalizadas, sesión activa, ajustes y ejercicios personalizados. Se aceptan versiones V1–V4 y se normalizan sus datos. Importar valida primero el contenido completo del respaldo (entradas, series y lados, sesiones, preferencias, sesión en curso y ejercicios propios) y lanza `InvalidBackupError` sin escribir nada si una sección está dañada; cada valor preparado debe superar además la comprobación de lectura, para no dejar claves ilegibles (DATA-01). Esa validación solo se aplica a los respaldos; los datos guardados se leen como antes. Después se bloquea si alguna clave local es ilegible y restaura los datos anteriores si una escritura falla, avisando si esa restauración tampoco fue posible. Ajustes valida el archivo antes de pedir confirmación.
@@ -114,4 +128,4 @@ Estos comportamientos **siguen presentes** y se rastrean en [roadmap.md](roadmap
 PWA → IndexedDB con migración segura → sincronización opcional → base remota
 ```
 
-IndexedDB, backend, autenticación, sincronización y exportación CSV/XLSX siguen pendientes de decisión e implementación. La intención es conservar las reglas de dominio y la API de persistencia al sustituir `localStorage`. Las propuestas de refactorización o nuevas funcionalidades se priorizan en el roadmap antes de desarrollarlas.
+IndexedDB, un backend para los datos, autenticación, sincronización y exportación CSV/XLSX siguen pendientes de decisión e implementación. La intención es conservar las reglas de dominio y la API de persistencia al sustituir `localStorage`. Las propuestas de refactorización o nuevas funcionalidades se priorizan en el roadmap antes de desarrollarlas.

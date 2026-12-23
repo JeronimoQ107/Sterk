@@ -145,13 +145,14 @@ function snapshotSection(snapshots) {
   return `<h2 class="ui-group-header">Copias automáticas</h2><div class="ui-group">${rows}</div><p class="ui-group-footer">Al actualizarse, Sterk guarda tus datos en este dispositivo y conserva las tres últimas copias. No sustituyen exportar: se pierden si borras la app.</p>`;
 }
 
-export function settingsDashboard(sessions, customCount, snapshots = null) {
+export function settingsDashboard(sessions, customCount, snapshots = null, assistant = '') {
   return `<header class="ui-title"><h1>Ajustes</h1></header>
     <h2 class="ui-group-header">Tus datos</h2>
     <div class="ui-group"><div class="ui-row"><span>Entrenamientos</span><span class="ui-value num">${number(sessions.length)}</span></div><div class="ui-row"><span>Ejercicios propios</span><span class="ui-value num">${number(customCount)}</span></div></div>
     <p class="ui-group-footer">Se guardan solo en este dispositivo. Exporta una copia para conservarlos fuera de él.</p>
     <div class="ui-group ui-group-gap"><button class="ui-row" data-action="export"><span class="ui-row-icon">${icon('export')}</span><span class="ui-row-main"><strong>Exportar copia</strong><small>Guarda un archivo con todos tus datos</small></span>${chevron()}</button><button class="ui-row" data-action="import"><span class="ui-row-icon">${icon('import')}</span><span class="ui-row-main"><strong>Restaurar copia</strong><small>Reemplaza tus datos por los del archivo</small></span>${chevron()}</button></div>
     ${snapshotSection(snapshots)}
+    ${assistant}
     <h2 class="ui-group-header">Ilustraciones</h2>
     <p class="ui-group-footer">La anatomía de las ilustraciones se basa en BodyParts3D (The Database Center for Life Science, CC BY-SA 2.1 Japón) y Z-Anatomy (CC BY-SA 4.0). Las ilustraciones de Sterk se comparten con la licencia CC BY-SA 4.0.</p>
     <h2 class="ui-group-header">Fuente e iconos</h2>
