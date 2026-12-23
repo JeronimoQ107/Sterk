@@ -8,7 +8,7 @@
   "observability": { "enabled": false },
   "vars": {
     // Dirección exacta donde está publicada la app, sin barra final. Varias, separadas por comas.
-    "ALLOWED_ORIGINS": "https://DIRECCION-DE-STERK"
+    "ALLOWED_ORIGINS": "https://jeronimoq107.github.io"
   }
   // ANTHROPIC_API_KEY y ACCESS_CODE son secretos: se guardan con «wrangler secret put», nunca en este archivo.
 }

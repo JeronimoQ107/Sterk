@@ -91,7 +91,7 @@ function chat({ request, url = 'https://asistente.example', code = 'codigo' } = 
 
 test('without a published server or an access code the app shows nothing new', () => {
   storage.clearAll();
-  assert.equal(assistantUrl('sterk.example'), '');
+  assert.equal(assistantUrl('sterk.example'), 'https://sterk-assistant.sterk-assistant.workers.dev');
   const unpublished = chat({ url: '', code: 'codigo' });
   assert.equal(unpublished.assistant.active(), false);
   assert.equal(unpublished.assistant.settings(), '');

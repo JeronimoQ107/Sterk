@@ -7,7 +7,9 @@
     "start": "node scripts/simulate.mjs",
     "test": "node --test tests/*.test.mjs",
     "dev": "wrangler dev --port 8084 --ip 127.0.0.1",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "compare": "node scripts/compare.mjs",
+    "wrangler": "wrangler"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0"

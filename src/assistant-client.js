@@ -1,8 +1,8 @@
 // IA-01: conexión con el servidor del asistente (carpeta server/). Nada de esto se ejecuta hasta que la persona pregunta.
 import { searchText } from "./data.js";
 
-// Dirección del servidor publicado. Mientras esté vacía, el asistente no aparece en ninguna parte de la app publicada.
-const PUBLISHED_URL = "";
+// Dirección del servidor publicado (Cloudflare). Vacía, el asistente no aparecería en ninguna parte de la app publicada.
+const PUBLISHED_URL = "https://sterk-assistant.sterk-assistant.workers.dev";
 const LOCAL_URL = "http://127.0.0.1:8084";
 export const assistantUrl = (host = globalThis.location?.hostname) => (["127.0.0.1", "localhost"].includes(host) ? LOCAL_URL : PUBLISHED_URL);
 

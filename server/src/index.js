@@ -47,7 +47,7 @@ export function buildMessages({ summary, messages } = {}) {
   return messages.map(({ role, content }, index) => ({
     role,
     content: [
-      // El resumen se repite igual en toda la conversación: a partir de la segunda pregunta se cobra al 10 %.
+      // El resumen se repite igual en toda la conversación: a partir de la segunda pregunta se cobra al 10 % en Haiku y al 5 % en Sonnet.
       ...(index === 0 ? [{ type: "text", text: `<entrenamientos>\n${summary}\n</entrenamientos>`, ...cache }] : []),
       { type: "text", text: content, ...(index > 0 && index === messages.length - 1 ? cache : {}) },
     ],

@@ -7,6 +7,7 @@ Un Cloudflare Worker pequeño que la app necesita para hablar con Claude sin lle
 | `src/index.js` | Acceso, límites, modelos y llamada a Claude con el SDK oficial. |
 | `src/prompt.js` | Instrucciones del asistente. |
 | `scripts/simulate.mjs` | Servidor local con respuestas simuladas. |
+| `scripts/compare.mjs` | Ocho preguntas a Haiku y a Sonnet con entrenamientos inventados. **Gasta saldo**; se detiene al llegar a 0,50 USD. |
 | `wrangler.jsonc` | Configuración de Cloudflare. Sin secretos. |
 
 | Tipo de pregunta | Modelo |
@@ -28,17 +29,19 @@ Con la app abierta en `http://127.0.0.1:8083` (`npm start` en la carpeta princip
 
 Las cuentas, la clave y el saldo los gestiona quien paga: nunca van en el repositorio ni en un chat.
 
+El servidor está publicado en `https://sterk-assistant.sterk-assistant.workers.dev` desde el 2026-12-23. Los pasos 2, 3, 4 y 6 ya están hechos, salvo subir la versión y publicar la app.
+
 1. En [platform.claude.com](https://platform.claude.com), crea la cuenta, añade saldo y crea una clave de API. Pon un límite de gasto mensual y deja desactivada la recarga automática. Los planes Max, Ultra y Team de Claude incluyen crédito mensual para la API: se reclama en claude.ai, en Ajustes → Facturación.
 2. Crea una cuenta gratuita en [Cloudflare](https://dash.cloudflare.com/sign-up).
 3. En `wrangler.jsonc`, cambia `ALLOWED_ORIGINS` por la dirección donde está publicada Sterk, sin barra final ni ruta: `https://ejemplo.com`.
-4. Desde la carpeta `server/`, inicia sesión y publica. El último comando muestra la dirección del servidor:
+4. Desde la carpeta principal, inicia sesión y publica. El último comando muestra la dirección del servidor:
 
    ```powershell
-   npx wrangler login
+   npm --prefix server run wrangler login
    ```
 
    ```powershell
-   npm run deploy
+   npm --prefix server run deploy
    ```
 
 5. Genera un código de acceso largo y guárdalo junto con la clave. Cada comando pide el valor y no lo muestra:
@@ -48,11 +51,11 @@ Las cuentas, la clave y el saldo los gestiona quien paga: nunca van en el reposi
    ```
 
    ```powershell
-   npx wrangler secret put ANTHROPIC_API_KEY
+   npm --prefix server run wrangler secret put ANTHROPIC_API_KEY
    ```
 
    ```powershell
-   npx wrangler secret put ACCESS_CODE
+   npm --prefix server run wrangler secret put ACCESS_CODE
    ```
 
 6. Escribe la dirección del servidor en `PUBLISHED_URL`, en `src/assistant-client.js`, sube la versión de la app y publícala.
