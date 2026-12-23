@@ -1,4 +1,4 @@
-# Servidor del asistente (IA-01)
+# Servidor del asistente (IA-01, IA-02)
 
 Un Cloudflare Worker pequeño que la app necesita para hablar con Claude sin llevar la clave dentro. Comprueba el código de acceso, elige el modelo, añade las instrucciones y pasa la respuesta tal como llega. No guarda preguntas ni entrenamientos.
 
@@ -6,13 +6,14 @@ Un Cloudflare Worker pequeño que la app necesita para hablar con Claude sin lle
 | --- | --- |
 | `src/index.js` | Acceso, límites, modelos y llamada a Claude con el SDK oficial. |
 | `src/prompt.js` | Instrucciones del asistente. |
+| `src/tools.js` | Lo que puede proponer: un plan, cambios en el entrenamiento en curso o datos del perfil. El servidor no ejecuta nada; la app lo muestra y la persona decide. |
 | `scripts/simulate.mjs` | Servidor local con respuestas simuladas. |
-| `scripts/compare.mjs` | Ocho preguntas a Haiku y a Sonnet con entrenamientos inventados. **Gasta saldo**; se detiene al llegar a 0,50 USD. |
+| `scripts/check.mjs` | Cuatro preguntas a Claude de verdad con entrenamientos inventados, para comprobar que las propuestas llegan bien. **Gasta saldo**, unos centavos. |
 | `wrangler.jsonc` | Configuración de Cloudflare. Sin secretos. |
 
 | Tipo de pregunta | Modelo |
 | --- | --- |
-| `chat` (todo lo demás) | Claude Haiku 5.5 |
+| `chat` (todo lo demás, también un entrenamiento suelto o un cambio en el que está en curso) | Claude Haiku 5.5 |
 | `routine` (crear o cambiar una rutina) | Claude Sonnet 5.6 |
 
 ## Probar sin gastar
@@ -23,7 +24,17 @@ npm --prefix server test
 npm --prefix server start
 ```
 
-Con la app abierta en `http://127.0.0.1:8083` (`npm start` en la carpeta principal), activa el asistente en Ajustes con el código que muestra la terminal. Las respuestas son textos fijos que se anuncian como simulados. Escribir «sin saldo», «saturado», «sin clave», «rechaza», «cortada» o «se cae» en la pregunta provoca ese fallo.
+Con la app abierta en `http://127.0.0.1:8083` (`npm start` en la carpeta principal), activa el asistente en Ajustes con el código que muestra la terminal. Las respuestas son textos fijos que se anuncian como simulados. Escribir «sin saldo», «saturado», «sin clave», «rechaza», «cortada» o «se cae» en la pregunta provoca ese fallo; «rutina», «entrenamiento», «ocupada» o «recuerda» provocan una propuesta.
+
+## Comprobar con Claude de verdad
+
+Después de publicar un cambio en las instrucciones, las herramientas o los modelos:
+
+```powershell
+npm --prefix server run check
+```
+
+Pide el código de acceso sin mostrarlo, usa entrenamientos inventados y guarda las respuestas en `server/prueba-real.md`, que no se sube al repositorio.
 
 ## Ponerlo en marcha
 

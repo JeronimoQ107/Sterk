@@ -1,6 +1,6 @@
 # Arquitectura de Sterk
 
-> Implementación revisada: **1.14.0, 2026-12-23**. Producto y decisiones: [project-context.md](project-context.md). Pendientes: [roadmap.md](roadmap.md). Flujo de desarrollo: [development-workflow.md](development-workflow.md).
+> Implementación revisada: **1.15.0, 2026-12-23**. Producto y decisiones: [project-context.md](project-context.md). Pendientes: [roadmap.md](roadmap.md). Flujo de desarrollo: [development-workflow.md](development-workflow.md).
 
 ## Implementación actual
 
@@ -31,7 +31,10 @@ La aplicación utiliza HTML/CSS y módulos ES de JavaScript, sin framework ni de
 | `src/progress-chart.js` | Recorrido táctil de la gráfica de Progreso y transformación de la línea. |
 | `src/training-summary.js` | Resumen de entrenamientos para el asistente: tendencias, estancamientos, equilibrio por grupo y preguntas sugeridas (IA-01). |
 | `src/assistant-client.js` | Dirección del servidor, elección de Haiku o Sonnet, envío, lectura de la respuesta por partes y mensajes de error. |
-| `src/assistant.js` | Pantalla del chat, conversación, perfil y sección de Ajustes. |
+| `src/assistant.js` | Pantalla del chat, conversaciones, perfil, gasto y sección de Ajustes; guarda o aplica una propuesta cuando la persona toca su botón. |
+| `src/assistant-cards.js` | Lectura de las propuestas del asistente y sus tarjetas (IA-02). |
+| `src/routines.js` | Reglas sin interfaz: propuesta → rutina, rutina → sesión, subida de peso, día que toca y cambios en la sesión en curso (UX-01, IA-02). |
+| `src/routine-view.js` | Rutinas en Inicio, en el constructor y en su propia pantalla. |
 | `server/` | Cloudflare Worker que guarda la clave de Claude ([server/README.md](../server/README.md)). |
 | `assets/fonts/` | Archivo (SIL OFL), variable en peso y ancho. Las licencias de la fuente y los iconos están en `docs/licencias/`. |
 | `assets/exercises/` | Imágenes del catálogo (`pec-deck.webp`, `barbell-squat.webp`, `bench-press.webp`, `romanian-deadlift.webp`, `leg-extension.webp`, `lat-pulldown.webp`, `t-bar-row.webp`, `overhead-triceps-extension.webp`, `shoulder-press.webp`, `biceps-curl.webp`, `barbell-row.webp`, `pull-up.webp`, `leg-press.webp`) y animaciones de la técnica en MP4, una por modo de color (`<ejercicio>-claro.mp4`, `<ejercicio>-oscuro.mp4`). Todas menos la de Pec Deck se renderizan con un modelo de Blender que se guarda fuera del repositorio. |
@@ -100,18 +103,32 @@ Se genera una observación por sesión, ejercicio y tipo de registro: sin lado a
 
 La gráfica alterna rendimiento, volumen o repeticiones; compara las dos últimas observaciones del periodo y los récords respetan ese filtro. Una sola observación no muestra tendencia. El eje vertical cubre el rango de los datos con entre tres y cinco marcas enteras (`chartScale`), no empieza en 0, y el rendimiento estimado se muestra en libras enteras; los cálculos conservan el valor exacto. Las fórmulas y límites se explican en un diálogo de ayuda.
 
-## Asistente (IA-01, desde 1.14.0)
+## Rutinas (UX-01, desde 1.15.0)
+
+- `sterk:v1:routines` guarda una lista de `{ id, name, createdAt, updatedAt, days: [{ name, exercises }] }`. Cada ejercicio lleva `exerciseId`, series, rango de repeticiones, `weight`, `step` (cuánto subir) y `since` (desde cuándo vale ese peso). Está en `KEYS`: entra en respaldos, copias automáticas y la protección de DATA-02.
+- El peso de la rutina sirve para empezar. Si hay un registro posterior a `since`, se usan los valores de ese registro, dentro del rango de repeticiones. Si en él se completaron todas las series previstas con el máximo de repeticiones, se suma `step` y se vuelve al mínimo.
+- La sesión que sale de una rutina lleva `plan: { id, day }`, que se copia a la sesión finalizada. El día que toca se deduce del último entrenamiento con ese `plan`, así que borrar uno lo corrige. Son campos nuevos y opcionales; no se usan los nombres `routine` ni `routineId`, que pertenecen al formato antiguo.
+- Un ejercicio de la sesión puede llevar `target` (series, rango y subida), que la pantalla muestra como objetivo.
+- Los respaldos siguen siendo V4, con el campo nuevo `routines`. Una versión anterior lo ignora. Al restaurar un respaldo o una copia automática sin ese campo, las rutinas actuales se conservan: que falte no significa que no hubiera.
+
+## Asistente (IA-01, desde 1.14.0; IA-02, desde 1.15.0)
 
 - **Qué viaja.** Cada pregunta envía el resumen de `trainingSummary`, las ocho últimas preguntas con respuesta y la nueva. No se envía nada antes de preguntar. El servidor no guarda ni registra el contenido.
+- **Entrenamiento en curso.** Cambia con cada serie, así que no va en el resumen: `liveText` lo envía aparte (`now`), junto a la última pregunta, para no perder la caché del resto.
+- **Propuestas (IA-02).** El modelo tiene tres herramientas, definidas en `server/src/tools.js`: `proponer_plan`, `ajustar_entrenamiento` y `guardar_perfil`, como mucho una por respuesta. No se ejecutan en el servidor ni hay una segunda llamada: la app recibe los datos, los comprueba y los muestra en una tarjeta. Una propuesta cortada o que no se entiende se descarta con un aviso.
+- **Qué se comprueba.** Los nombres se buscan en el catálogo; los que no están no se añaden, salvo que la persona haya pedido ese ejercicio por su nombre (`grupo_nuevo`), y entonces se crean al aceptar. Los números se ajustan a límites y a pasos de 2,5 lb. Los cambios en la sesión respetan las series marcadas y los ejercicios registrados.
+- **Deshacer.** Aplicar cambios o actualizar una rutina guarda en memoria lo anterior. Solo se ofrece deshacer si nadie lo ha vuelto a tocar, para no borrar series nuevas.
+- **Memoria de lo propuesto.** Cada propuesta vuelve al modelo con lo que se hizo con ella (guardada, empezada, aplicada, deshecha o pendiente).
+- **Compatibilidad.** La app envía `actions: true`. Sin ese campo (1.14.0) el servidor responde como antes, solo con texto. `TEXT_PROMPT` se puede retirar cuando nadie use esa versión.
 - **Quién calcula.** Sterk, con `progress.js` y `countsSet`/`countsPart` (MET-01). El modelo recibe cifras y conclusiones ya hechas, y sus instrucciones le prohíben calcular o suponer datos. El texto es idéntico durante el mismo día si los datos no cambian, así que la caché de Claude lo cobra al 10 % (Haiku) o al 5 % (Sonnet) en las preguntas de los cinco minutos siguientes.
 - **Modelos.** La app envía `kind` (`chat` o `routine`) y el servidor elige modelo y límites. Las rutinas activan el reintento automático de la API si un filtro de seguridad las rechaza por error (`fallbacks`); Haiku no lo admite.
 - **Respuesta.** El Worker pasa los eventos SSE de Claude sin procesarlos: casi no usa CPU (el plan gratuito permite 10 ms) y detener la respuesta también la corta en Claude. La app muestra solo texto con formato básico; nunca interpreta HTML del modelo.
-- **Datos locales.** `sterk:v1:assistant-code` (texto simple) y `sterk:v1:assistant-chat` (última conversación, 20 preguntas como máximo) están fuera de `KEYS`: no entran en respaldos ni en copias automáticas y "Borrar todos los datos" los elimina. Son la excepción a DATA-02: una conversación ilegible se descarta, porque no es un dato de entrenamiento. El perfil va en `settings.assistantProfile` y sí se respalda.
+- **Datos locales.** `sterk:v1:assistant-code` (texto simple), `assistant-chat` (conversación actual, 20 preguntas como máximo), `assistant-history` (las diez anteriores, hasta 150.000 caracteres) y `assistant-usage` (preguntas y gasto aproximado del mes) están fuera de `KEYS`: no entran en respaldos ni en copias automáticas y "Borrar todos los datos" los elimina. Son la excepción a DATA-02: una conversación ilegible se descarta, porque no es un dato de entrenamiento. El perfil va en `settings.assistantProfile` y sí se respalda.
 - **Acceso.** El servidor acepta solo los orígenes de `ALLOWED_ORIGINS` y un código de al menos 16 caracteres, y rechaza peticiones mal formadas o demasiado grandes antes de llamar a Claude. El límite de gasto real se pone en la consola de Claude.
 
 ## Respaldos y PWA
 
-La exportación JSON V4 incluye entradas, sesiones finalizadas, sesión activa, ajustes y ejercicios personalizados. Se aceptan versiones V1–V4 y se normalizan sus datos. Importar valida primero el contenido completo del respaldo (entradas, series y lados, sesiones, preferencias, sesión en curso y ejercicios propios) y lanza `InvalidBackupError` sin escribir nada si una sección está dañada; cada valor preparado debe superar además la comprobación de lectura, para no dejar claves ilegibles (DATA-01). Esa validación solo se aplica a los respaldos; los datos guardados se leen como antes. Después se bloquea si alguna clave local es ilegible y restaura los datos anteriores si una escritura falla, avisando si esa restauración tampoco fue posible. Ajustes valida el archivo antes de pedir confirmación.
+La exportación JSON V4 incluye entradas, sesiones finalizadas, sesión activa, ajustes, ejercicios personalizados y, desde 1.15.0, rutinas. Se aceptan versiones V1–V4 y se normalizan sus datos. Importar valida primero el contenido completo del respaldo (entradas, series y lados, sesiones, preferencias, sesión en curso y ejercicios propios) y lanza `InvalidBackupError` sin escribir nada si una sección está dañada; cada valor preparado debe superar además la comprobación de lectura, para no dejar claves ilegibles (DATA-01). Esa validación solo se aplica a los respaldos; los datos guardados se leen como antes. Después se bloquea si alguna clave local es ilegible y restaura los datos anteriores si una escritura falla, avisando si esa restauración tampoco fue posible. Ajustes valida el archivo antes de pedir confirmación.
 
 El manifiesto incluye iconos PNG de 192/512 px e iOS usa uno de 180 px. El service worker precarga el shell, incluidos los controles de repeticiones, las imágenes y las animaciones de `assets/exercises/`, pidiendo cada archivo a la red con `cache: "reload"`; si uno falla, la instalación falla y sigue la versión anterior. Responde solo desde la caché de su versión (HTML incluido), así que todos los archivos de una carga pertenecen a la misma versión. Al activarse borra solo cachés `sterk-*` anteriores. Sin conexión, una navegación abre `index.html` guardado; un recurso ausente devuelve error. Safari pide los vídeos por rangos y no reproduce uno que reciba entero, así que una petición con `Range` se responde desde la caché con el trozo pedido (206). Su versión actual es `sterk-v1-10-1`; `npm test` comprueba que coincide con `package.json` y `APP_VERSION` y que el precaché lista exactamente los archivos de `src/`, `icons/` y `assets/exercises/`.
 

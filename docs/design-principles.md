@@ -74,7 +74,16 @@ Es la referencia del resto de la app. Maqueta aprobada en la revisión del 2026-
 - La pregunta va en una burbuja gris a la derecha; la respuesta, como texto normal a todo el ancho, sin burbuja, avatar ni nombre. Una rutina usa las mismas listas agrupadas que el resto de la app, una por día.
 - Al preguntar, la pregunta sube arriba y la respuesta crece hacia abajo sin mover la pantalla mientras se lee.
 - El botón relleno es enviar; mientras responde, pasa a detener. Los fallos se explican bajo la pregunta, con «Reintentar».
+- Lo que propone (una rutina, un entrenamiento o cambios) se muestra con esas mismas listas y termina en un solo botón relleno que dice lo que hará: «Guardar rutina», «Empezar entrenamiento», «Aplicar cambios». La alternativa va debajo, sin relleno. En los turnos anteriores ese botón pierde el relleno.
+- Tras tocarlo, la tarjeta dice qué pasó («Guardada en tus rutinas») y ofrece ir allí. Si sustituyó algo, ofrece «Deshacer».
+- Mientras llega, la rutina se dibuja día a día. No hay botones hasta que está completa.
+- Lo que no se puede aplicar aparece en gris con su motivo; no se oculta.
 - Nada de destellos, degradados ni iconos de varita para indicar que es IA.
+
+## Rutinas (UX-01)
+
+- Con una rutina guardada, el botón relleno de Inicio empieza el día que toca; elegir ejercicios queda debajo, sin relleno.
+- El objetivo de la rutina va en la línea de detalles del ejercicio («objetivo 6–8»). Una subida de peso se explica en una frase en azul bajo el nombre.
 
 ## Iconos, barras y hojas (UI-03)
 

@@ -4,13 +4,15 @@
 import { MUSCLE_GROUPS } from "./data.js";
 import { formatTotal } from "./format.js";
 import { availableSides, exerciseOptions, exerciseSeries, inPeriod, muscleGroupSets, overview, personalRecords } from "./progress.js";
-import { SIDES, countsPart, countsSet } from "./sets.js";
+import { currentRoutine, exerciseDraft, lastDone, nextDay, repsText, targetText, timeOf } from "./routines.js";
+import { SIDES, countsPart, countsSet, parts, setVolume } from "./sets.js";
 
 export const GOALS = Object.freeze({ strength: "Ganar fuerza", muscle: "Ganar músculo", fat: "Perder grasa", health: "Mantenerme en forma" });
+export const EQUIPMENT = Object.freeze({ gym: "Gimnasio completo", dumbbells: "Mancuernas y banco", home: "En casa, sin equipo" });
 
 const DAY = 24 * 60 * 60 * 1000;
 const WINDOW = 28;
-const LIMITS = Object.freeze({ exercises: 40, points: 6, sessions: 15 });
+const LIMITS = Object.freeze({ routines: 5, exercises: 40, points: 6, sessions: 15, months: 12, monthExercises: 15 });
 // Estancado: varias sesiones y semanas seguidas sin superar la mejor marca, en un ejercicio que se sigue haciendo.
 export const STALL = Object.freeze({ sessions: 4, days: 21, active: 45 });
 
@@ -81,6 +83,8 @@ function profileText(profile = {}) {
   const lines = [
     GOALS[profile.goal] && `Objetivo: ${GOALS[profile.goal]}`,
     profile.days && `Días disponibles por semana: ${Number(profile.days)}`,
+    profile.minutes && `Tiempo por entrenamiento: ${Number(profile.minutes)} minutos`,
+    EQUIPMENT[profile.equipment] && `Equipo: ${EQUIPMENT[profile.equipment]}`,
     line(profile.notes, 300) && `Molestias o límites: ${line(profile.notes, 300)}`,
   ].filter(Boolean);
   return lines.length ? lines.join("\n") : "Sin definir.";
@@ -111,12 +115,54 @@ function sessionText(session) {
   return `- ${day(session.startedAt)} · ${line(session.label)}${minutes ? ` · ${minutes} min` : ""}: ${exercises.map(([name, sets]) => `${name} ${sets}`).join("; ") || "sin series"}`;
 }
 
-function activeText(active) {
-  const exercises = active.exercises.map((exercise) => {
-    const done = setsText(exercise.sets || []);
-    return `${line(exercise.exercise)} ${exercise.status === "skipped" ? "omitido" : done || "pendiente"}`;
+// Un año en pocas líneas: permite comparar meses sin enviar todos los entrenamientos.
+function monthsText(sessions, trends) {
+  const key = (value) => { const date = new Date(value); return date.getFullYear() * 12 + date.getMonth(); };
+  const months = [...new Set(sessions.map((session) => key(session.startedAt)))].sort((a, b) => b - a).slice(0, LIMITS.months);
+  const name = (month) => new Intl.DateTimeFormat("es-CO", { month: "short", year: "numeric" }).format(new Date(Math.floor(month / 12), month % 12, 1));
+  return months.map((month) => {
+    const own = sessions.filter((session) => key(session.startedAt) === month), { sessions: count, sets } = overview(own);
+    const volume = own.reduce((sum, session) => sum + session.entries.reduce((total, entry) => total + entry.sets.reduce((lb, set) => lb + setVolume(set), 0), 0), 0);
+    const best = trends.filter(({ trend }) => trend.field !== "maxReps").slice(0, LIMITS.monthExercises).flatMap(({ name: exercise, side, points }) => {
+      const values = points.filter((point) => key(point.date) === month).map((point) => point.estimatedOneRepMax);
+      return values.length ? [`${line(exercise)}${SIDE_NAMES[side]} ${formatTotal(Math.round(Math.max(...values)))}`] : [];
+    });
+    return `- ${name(month)}: ${plural(count, "entrenamiento", "entrenamientos")}, ${plural(sets, "serie", "series")}, ${formatTotal(Math.round(volume))} lb de volumen. ${best.join(", ")}`.trim();
+  }).join("\n");
+}
+
+function routinesText(routines, sessions, now) {
+  const current = currentRoutine(routines, sessions);
+  // El peso con el que empezaría hoy, como en la pantalla de la rutina: el que se guardó al crearla puede haberse quedado atrás.
+  const today = (item) => {
+    const last = sessions.flatMap((session) => session.entries).filter((entry) => entry.exerciseId === item.exerciseId).sort((a, b) => timeOf(b.recordedAt) - timeOf(a.recordedAt))[0];
+    return { ...item, weight: item.weight || last ? parts(exerciseDraft(item, last, timeOf(item.since)).sets[0])[0].weight : null };
+  };
+  const recent = [...routines].sort((a, b) => (b.id === current?.id) - (a.id === current?.id) || timeOf(b.updatedAt) - timeOf(a.updatedAt)).slice(0, LIMITS.routines);
+  return recent.map((routine) => {
+    const next = nextDay(routine, sessions);
+    const days = routine.days.map((day, index) => {
+      const done = lastDone(routine, index, sessions);
+      return `  Día ${index + 1}, ${line(day.name)} (${[done ? `hecho ${ago(daysBetween(done, now))}` : "sin hacer", index === next && "es el que toca"].filter(Boolean).join("; ")}): ${day.exercises.map((item) => `${line(item.exercise)} ${targetText(today(item))}`).join("; ")}`;
+    });
+    return `- «${line(routine.name)}»${routine.id === current?.id ? " (la que sigue ahora)" : ""}\n${days.join("\n")}`;
+  }).join("\n");
+}
+
+// Lo que cambia con cada serie va aparte del resumen, junto a la última pregunta.
+export function liveText(active, now = new Date()) {
+  if (!active) return "";
+  const minutes = Math.max(0, Math.round((now - new Date(active.clockStartedAt || active.startedAt)) / 60000));
+  const pendingText = (sets) => sets.map((set) => parts(set).map((part) => load(part.weight, part.reps)).join(" y ")).join(", ");
+  const rows = active.exercises.map((exercise, index) => {
+    const sets = exercise.sets || [], done = sets.filter(countsSet), left = sets.filter((set) => !parts(set).some((part) => part.completed));
+    const state = exercise.status === "skipped" ? "omitido"
+      : exercise.status === "registered" ? `terminado, ${setsText(done)}`
+      : done.length ? `${done.length} de ${sets.length} series hechas (${setsText(done)}); faltan ${pendingText(left) || "por confirmar"}`
+      : `sin empezar, ${plural(sets.length, "serie", "series")}: ${pendingText(left)}`;
+    return `- ${line(exercise.exercise)}${index === (active.exerciseIndex || 0) ? " [ahora mismo]" : ""}: ${state}${exercise.target?.repsMax ? `. Objetivo: ${repsText(exercise.target)} repeticiones` : ""}`;
   });
-  return exercises.length ? exercises.join("; ") : "sin ejercicios todavía";
+  return `Entrenamiento en curso, empezado hace ${minutes} min:\n${rows.join("\n") || "Todavía sin ejercicios."}`;
 }
 
 function catalogText(catalog) {
@@ -124,26 +170,31 @@ function catalogText(catalog) {
     .filter(([, names]) => names.length).map(([label, names]) => `${label}: ${names.join(", ")}`).join("\n");
 }
 
-// `sessions` son los entrenamientos del historial, del más reciente al más antiguo; `active`, la sesión en curso o null.
-export function trainingSummary({ sessions, catalog, profile, active = null, now = new Date() }) {
+// `sessions` son los entrenamientos del historial, del más reciente al más antiguo.
+export function trainingSummary({ sessions, catalog, profile, routines = [], now = new Date() }) {
   const trends = exerciseTrends(sessions, now).slice(0, LIMITS.exercises);
   const section = (title, text) => `## ${title}\n${text}`;
   return [
     `Fecha de hoy: ${new Intl.DateTimeFormat("es-CO", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(now)}`,
     section("Perfil", profileText(profile)),
     section("Actividad", activityText(sessions, now)),
-    ...(active ? [section("Entrenamiento en curso, sin guardar todavía", activeText(active))] : []),
+    ...(routines.length ? [section("Rutinas guardadas", routinesText(routines, sessions, now))] : []),
     section(`Series por grupo muscular (últimos ${WINDOW} días / ${WINDOW} anteriores / último día)`, muscleBalance(sessions, now).map(({ id, recent, previous, idle }) => `${MUSCLE_GROUPS[id]}: ${recent} / ${previous} / ${idle === null ? "sin registros" : ago(idle)}`).join("\n")),
     ...(trends.length ? [section("Ejercicios, del más reciente al más antiguo", trends.map(exerciseText).join("\n"))] : []),
     ...(sessions.length ? [section(`Últimos entrenamientos (peso×repeticiones; I y D son los lados)`, sessions.slice(0, LIMITS.sessions).map(sessionText).join("\n"))] : []),
+    ...(sessions.length ? [section("Por meses (el número junto a cada ejercicio es su mejor estimado del mes, en lb)", monthsText(sessions, trends))] : []),
     section("Catálogo de ejercicios disponibles", catalogText(catalog)),
   ].join("\n\n");
 }
 
-// Preguntas de ejemplo: si algo está estancado, la primera lo menciona.
-export function suggestedQuestions(sessions, now = new Date()) {
-  const routine = "Crea una rutina para mi semana";
-  if (!sessions.length) return [routine, "¿Cómo empiezo a entrenar fuerza?"];
+// Preguntas de ejemplo: durante un entrenamiento, lo que hace falta entre series; si algo está estancado, se menciona.
+export function suggestedQuestions(sessions, { now = new Date(), active = null, routines = [] } = {}) {
+  if (active?.exercises.length) {
+    const current = active.exercises[active.exerciseIndex || 0] || active.exercises[0], name = line(current.exercise);
+    return [`La máquina de ${name} está ocupada, cámbiame el ejercicio`, "Me quedan 20 minutos, acorta el entrenamiento", `¿Qué peso uso hoy en ${name}?`, "¿Cómo voy hoy frente a la última vez?"];
+  }
+  const routine = routines.length ? `Revisa mi rutina «${line(currentRoutine(routines, sessions).name)}» y dime qué mejorarías` : "Crea una rutina para mi semana";
+  if (!sessions.length) return [routine, "Prepárame un entrenamiento para hoy", "¿Cómo empiezo a entrenar fuerza?"];
   const stalled = exerciseTrends(sessions, now).find(({ trend }) => trend.status === "stalled");
-  return [stalled ? `¿Cómo vuelvo a avanzar en ${line(stalled.name)}?` : "¿En qué ejercicios estoy avanzando?", "¿Qué entreno hoy?", "¿Cómo va mi último mes?", routine];
+  return ["Prepárame un entrenamiento para hoy", routine, stalled ? `¿Cómo vuelvo a avanzar en ${line(stalled.name)}?` : "¿En qué ejercicios estoy avanzando?", "¿Cómo va mi último mes?"];
 }

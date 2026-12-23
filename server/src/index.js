@@ -1,7 +1,8 @@
 // IA-01: servidor del asistente (Cloudflare Worker). Guarda la clave de Claude, comprueba el código de acceso y
 // pasa la respuesta a la app tal como llega. No guarda preguntas ni entrenamientos, y no los escribe en registros.
 import Anthropic from "@anthropic-ai/sdk";
-import { SYSTEM_PROMPT } from "./prompt.js";
+import { SYSTEM_PROMPT, TEXT_PROMPT } from "./prompt.js";
+import { TOOLS } from "./tools.js";
 
 // La app solo dice qué tipo de pregunta es; el modelo y sus límites se deciden aquí.
 export const MODELS = Object.freeze({
@@ -11,7 +12,7 @@ export const MODELS = Object.freeze({
 });
 
 // Límites de lo que se puede enviar en una pregunta: acotan su coste y la mantienen en la tarifa baja de Haiku (100.000 tokens).
-export const LIMITS = Object.freeze({ body: 400_000, summary: 60_000, messages: 40, text: 80_000 });
+export const LIMITS = Object.freeze({ body: 400_000, summary: 60_000, messages: 40, text: 80_000, now: 8_000, result: 300 });
 const MIN_CODE = 16;
 
 const json = (status, code, headers) => new Response(JSON.stringify({ error: code }), { status, headers: { ...headers, "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -36,20 +37,36 @@ async function authorized(request, env) {
   return Boolean(code) && sameText(code, env.ACCESS_CODE);
 }
 
+const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const hasText = (value) => typeof value === "string" && Boolean(value.trim());
+// Una propuesta anterior viaja con su resultado (guardada, aplicada o sin responder) para que el modelo sepa qué pasó con ella.
+const validAction = (action) => isRecord(action) && TOOLS.some((tool) => tool.name === action.name) && isRecord(action.input) && hasText(action.result) && action.result.length <= LIMITS.result;
+
 // Devuelve los mensajes listos para la API, o null si la petición no tiene la forma esperada.
-export function buildMessages({ summary, messages } = {}) {
+export function buildMessages({ summary, messages, now, actions } = {}) {
   if (typeof summary !== "string" || !summary.trim() || summary.length > LIMITS.summary) return null;
   if (!Array.isArray(messages) || !messages.length || messages.length > LIMITS.messages || messages.length % 2 === 0) return null;
   // Preguntas y respuestas alternas, empezando y terminando con la persona.
-  if (!messages.every((message, index) => message?.role === (index % 2 ? "assistant" : "user") && typeof message.content === "string" && message.content.trim())) return null;
-  if (messages.reduce((total, message) => total + message.content.length, 0) > LIMITS.text) return null;
+  const valid = (message, index) => {
+    if (message?.role !== (index % 2 ? "assistant" : "user") || typeof message.content !== "string") return false;
+    if (message.action === undefined) return Boolean(message.content.trim());
+    return actions === true && message.role === "assistant" && validAction(message.action);
+  };
+  if (!messages.every(valid)) return null;
+  if (now !== undefined && (typeof now !== "string" || now.length > LIMITS.now)) return null;
+  if (messages.reduce((total, message) => total + message.content.length + (message.action ? JSON.stringify(message.action.input).length : 0), 0) > LIMITS.text) return null;
   const cache = { cache_control: { type: "ephemeral" } };
-  return messages.map(({ role, content }, index) => ({
+  // El entrenamiento en curso cambia con cada serie: va en la última pregunta, y entonces no compensa guardarla en la caché.
+  const live = hasText(now);
+  return messages.map(({ role, content, action }, index) => ({
     role,
     content: [
+      ...(messages[index - 1]?.action ? [{ type: "tool_result", tool_use_id: `propuesta_${index - 1}`, content: messages[index - 1].action.result }] : []),
       // El resumen se repite igual en toda la conversación: a partir de la segunda pregunta se cobra al 10 % en Haiku y al 5 % en Sonnet.
       ...(index === 0 ? [{ type: "text", text: `<entrenamientos>\n${summary}\n</entrenamientos>`, ...cache }] : []),
-      { type: "text", text: content, ...(index > 0 && index === messages.length - 1 ? cache : {}) },
+      ...(live && index === messages.length - 1 ? [{ type: "text", text: `<ahora>\n${now}\n</ahora>` }] : []),
+      ...(content.trim() ? [{ type: "text", text: content, ...(!live && index > 0 && index === messages.length - 1 ? cache : {}) }] : []),
+      ...(action ? [{ type: "tool_use", id: `propuesta_${index}`, name: action.name, input: action.input }] : []),
     ],
   }));
 }
@@ -84,10 +101,15 @@ export async function handle(request, env, { fetch: apiFetch } = {}) {
   const messages = options && buildMessages(input);
   if (!messages) return json(400, "format", cors);
 
+  // Las apps anteriores a 1.15.0 no saben mostrar propuestas: reciben las instrucciones de siempre, sin herramientas.
+  const abilities = input.actions === true
+    ? { system: SYSTEM_PROMPT, tools: TOOLS, tool_choice: { type: "auto", disable_parallel_tool_use: true } }
+    : { system: TEXT_PROMPT };
+
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, ...(env.ANTHROPIC_BASE_URL ? { baseURL: env.ANTHROPIC_BASE_URL } : {}), ...(apiFetch ? { fetch: apiFetch } : {}), maxRetries: 1 });
   try {
     // La respuesta pasa sin procesarse: el Worker casi no usa CPU y, si la persona la detiene, se corta también en Claude.
-    const upstream = await client.beta.messages.create({ ...options, system: SYSTEM_PROMPT, messages, stream: true }).asResponse();
+    const upstream = await client.beta.messages.create({ ...options, ...abilities, messages, stream: true }).asResponse();
     return new Response(upstream.body, { headers: { ...cors, "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store, no-transform" } });
   } catch (error) {
     const [status, code] = apiFailure(error);

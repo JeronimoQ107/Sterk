@@ -280,6 +280,7 @@ dialog.ui-sheet.closing::backdrop { animation: fade-out .24s both; }
 .ex-clock .session-timer { color: var(--text); font-weight: 600; }
 .ex-more { justify-self: end; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--accent); }
 .ex-more .ui-icon { width: 30px; height: 30px; padding: 4px; border-radius: 50%; background: var(--surface-2); }
+.ex-actions { justify-self: end; display: flex; }
 .ex-steps { display: flex; gap: 4px; margin-top: .25rem; }
 .ex-steps button { position: relative; flex: 1; height: 28px; padding: 0; border: 0; background: transparent; }
 .ex-steps button::before { content: ""; transition: background-color .25s; }
@@ -287,6 +288,8 @@ dialog.ui-sheet.closing::backdrop { animation: fade-out .24s both; }
 .ex-heading { margin: .5rem 0 1rem; }
 .ex-heading h1 { margin: 0; font-size: var(--size-heading); line-height: 1.12; }
 .ex-heading p { margin: .3rem 0 0; color: var(--muted); font-size: var(--size-sub); }
+.ex-heading .ex-raise { display: flex; align-items: center; gap: .4rem; color: var(--accent); }
+.ex-raise .ui-icon { flex: none; width: 1.1rem; height: 1.1rem; }
 .ex-technique { margin: 0 0 1rem; overflow: hidden; border-radius: var(--radius); }
 .ex-technique summary { display: flex; align-items: center; gap: .6rem; min-height: 44px; padding: 0 1rem; color: var(--accent); font-size: var(--size-body); }
 .ex-technique summary .ui-icon:first-of-type { order: -1; width: 1.4rem; height: 1.4rem; }
@@ -424,6 +427,15 @@ html[data-nav] :is(.chart-reveal, .chart-reveal > svg, .chart-active), html[data
 .chat-reply .ui-row .ui-muted { font-size: var(--size-sub); }
 .chat-note { margin: .75rem 0 0; color: var(--muted); font-size: var(--size-note); line-height: 1.4; }
 .chat-failed { font-size: var(--size-sub); }
+/* Tarjetas de propuestas (IA-02). Solo la última lleva el botón relleno. */
+.chat-reply .ui-group-footer { margin-top: .45rem; }
+.chat-reply .ui-button-plain { margin-top: .25rem; }
+.chat-turn:not(:last-child) .ui-button { background: var(--surface-2); color: var(--accent); }
+.chat-off strong { color: var(--muted); font-weight: 400; }
+.chat-badge { flex: none; padding: .2rem .6rem; border-radius: var(--radius-full); background: var(--surface-2); color: var(--accent); font-size: var(--size-note); font-weight: 600; }
+.chat-reply .chat-done { display: flex; align-items: center; gap: .5rem; margin: 1rem 1rem 0; color: var(--text); font-weight: 600; }
+.chat-done .ui-icon { flex: none; width: 1.3rem; height: 1.3rem; color: var(--accent); }
+.chat-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-turn > .ui-pill { margin-top: .75rem; }
 .chat-waiting { display: flex; align-items: center; gap: .25rem; color: var(--muted); }
 .chat-waiting i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: chat-wait 1.2s infinite ease-in-out; }
@@ -439,6 +451,12 @@ html[data-nav] :is(.chart-reveal, .chart-reveal > svg, .chart-active), html[data
 .sheet-form label { display: grid; gap: .3rem; margin: 0 .5rem; color: var(--muted); font-size: var(--size-note); }
 .sheet-form :is(input, select) { width: 100%; min-width: 0; min-height: 48px; padding: 0 1rem; border: 0; border-radius: var(--radius); background: var(--surface-2); color: var(--text); font-size: var(--size-body); }
 .sheet-form .ui-button:disabled { opacity: .6; }
+.sheet-pair { display: grid; grid-template-columns: 1fr 1fr; }
+.sheet-pair label { min-width: 0; }
+.ui-button-plain.ui-row-danger { color: var(--danger); }
+
+/* ===== Rutinas (UX-01) ===== */
+.routine-screen .ui-row-main small { white-space: normal; }
 
 /* ===== Constructor ===== */
 .grouped-catalog { margin-top: 1rem; }

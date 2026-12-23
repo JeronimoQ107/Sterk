@@ -1,6 +1,6 @@
 # Sterk
 
-PWA personal para registrar entrenamientos desde un iPhone con pocos toques. Versión actual: **1.14.0**. HTML, CSS y JavaScript vanilla, con datos locales en el navegador.
+PWA personal para registrar entrenamientos desde un iPhone con pocos toques. Versión actual: **1.15.0**. HTML, CSS y JavaScript vanilla, con datos locales en el navegador.
 
 ## Ejecutar y comprobar
 
@@ -28,7 +28,8 @@ Abre `http://127.0.0.1:8083`. Las pruebas usan almacenamiento y entorno simulado
 - Biblioteca de ejercicios personalizados, archivo de ejercicios y borrado de datos con confirmación.
 - Respaldo JSON V4, importación compatible con V1–V4 y migración del historial de V0.
 - Manifest, iconos y service worker con precaché de recursos para la PWA.
-- Asistente con Claude (IA-01), que responde a partir de los entrenamientos guardados. Se activa en Ajustes con un código de acceso y necesita su propio servidor ([server/README.md](server/README.md)).
+- Rutinas guardadas: Inicio propone el día que toca y sube el peso cuando se completó la vez anterior.
+- Asistente con Claude (IA-01, IA-02), que responde a partir de los entrenamientos guardados y prepara entrenamientos, rutinas y cambios que se aplican con un toque. Se activa en Ajustes con un código de acceso y necesita su propio servidor ([server/README.md](server/README.md)).
 
 Pec Deck, Barbell Squat, Bench Press, Romanian Deadlift, Leg Extension, Lat Pulldown, T-Bar Row, Overhead Triceps Extension, Shoulder Press, Biceps Curl, Barbell Row, Pull-Up y Leg Press tienen ilustración; los demás muestran un icono. Todos ellos, menos Pec Deck, también tienen animación de la técnica en la pantalla del ejercicio («Ver técnica», plegada por defecto). El detalle del historial permite ajustar la fecha y eliminar datos, pero aún no editar peso y repeticiones guardados.
 
@@ -59,7 +60,10 @@ src/sheet.js               Hojas inferiores y confirmaciones
 src/progress-chart.js      Gráfica de Progreso: recorrido táctil
 src/training-summary.js    Resumen de entrenamientos para el asistente
 src/assistant-client.js    Conexión con el servidor del asistente
-src/assistant.js           Pantalla y conversación del asistente
+src/assistant.js           Pantalla y conversaciones del asistente
+src/assistant-cards.js     Tarjetas con lo que propone el asistente
+src/routines.js            Reglas de las rutinas y de las propuestas
+src/routine-view.js        Rutinas en Inicio y su pantalla
 src/styles.css             Diseño para móvil
 tests/                     Pruebas automatizadas
 scripts/serve.cjs          Servidor local

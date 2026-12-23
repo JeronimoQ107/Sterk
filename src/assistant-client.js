@@ -6,7 +6,8 @@ const PUBLISHED_URL = "https://sterk-assistant.sterk-assistant.workers.dev";
 const LOCAL_URL = "http://127.0.0.1:8084";
 export const assistantUrl = (host = globalThis.location?.hostname) => (["127.0.0.1", "localhost"].includes(host) ? LOCAL_URL : PUBLISHED_URL);
 
-const HISTORY = 8;       // conversaciones largas: solo se reenvían las últimas preguntas con su respuesta
+const HISTORY = 8;       // conversaciones largas: solo se reenvían las últimas preguntas con su respuesta,
+const HISTORY_TEXT = 50_000; // y menos si son muy largas (el servidor rechaza más de 80.000 caracteres)
 const SILENCE = 60_000;  // sin recibir nada en este tiempo, la conexión se da por perdida
 
 export const ASSISTANT_ERRORS = Object.freeze({
@@ -19,6 +20,7 @@ export const ASSISTANT_ERRORS = Object.freeze({
   too_long: "La conversación es demasiado larga. Empieza una nueva.",
   setup: "El servidor del asistente no está bien configurado.",
   interrupted: "La respuesta se interrumpió antes de terminar.",
+  proposal: "La propuesta llegó incompleta. No ha cambiado nada en Sterk.",
   unavailable: "El asistente no respondió.",
 });
 
@@ -31,21 +33,46 @@ export class AssistantError extends Error {
   }
 }
 
-// Sonnet cuesta unas veinte veces más que Haiku: se reserva para crear o cambiar rutinas. Lo demás lo responde Haiku.
+// USD por millón de tokens (precios del 2026-12-23): entrada, escritura en caché, lectura de caché y salida.
+const PRICES = Object.freeze({ haiku: [0.1, 0.125, 0.01, 0.5], sonnet: [2, 2.5, 0.1, 10] });
+export function replyCost(model, usage = {}) {
+  const [input, write, read, output] = PRICES[/haiku/.test(model) ? "haiku" : "sonnet"];
+  return ((usage.input_tokens || 0) * input + (usage.cache_creation_input_tokens || 0) * write + (usage.cache_read_input_tokens || 0) * read + (usage.output_tokens || 0) * output) / 1e6;
+}
+
+// Sonnet cuesta unas veinte veces más que Haiku: se reserva para crear o cambiar rutinas. Lo demás, también un entrenamiento suelto
+// o los cambios en el que está en curso, lo responde Haiku.
 const PLAN = /\b(rutinas?|plan(es)?|programa|split|mesociclo|semana de entreno|semana de entrenamiento)\b/;
 const MAKE = /\b(cre(a|as|ar|ame|es)|haz(me)?|hacer(me)?|arm(a|ar|ame|es)|disen(a|ar|ame|es)|gener(a|ar|ame)|prepar(a|ar|ame)|propon(me|er)?|dame|quiero|necesito|organiz(a|ar|ame)|planific(a|ar|ame)|sugier(e|eme)|recomiend(a|ame))\b/;
-const CHANGE = /\b(cambi|quit|anad|agreg|reempla|sustitu|ajust|modific|adapt|reduc|acort|alarg|pasal|hazl|ponl|ponme)[a-z]*\b/;
+const REFINE = /\b(mas|menos|sin|con|mejor|otr[oa]s?|solo|dias?)\b/, ASKS = /[?¿]|^(que|como|cual|cuando|cuant|por que|para que|quien|donde)/;
+const CHANGE = /\b(cambi|convi(?=ert)|quit|anad|agreg|reempla|sustitu|ajust|modific|adapt|reduc|acort|alarg|pasal|hazl|ponl|ponme)[a-z]*\b/;
 export function requestKind(question, previousKind = "chat") {
   const text = searchText(question);
-  if (PLAN.test(text) && (MAKE.test(text) || CHANGE.test(text))) return "routine";
-  return previousKind === "routine" && CHANGE.test(text) ? "routine" : "chat";
+  // Una rutina pegada («Press banca 4x8…») también es trabajo para Sonnet, aunque no lo pida con palabras.
+  if ((PLAN.test(text) && (MAKE.test(text) || CHANGE.test(text))) || (text.match(/\d+\s*(x|×|series)\s*(de\s*)?\d*/g) || []).length > 5) return "routine";
+  // Tras una rutina, «más corta» o «sin peso muerto» también piden cambiarla; una duda sobre ella, no.
+  return previousKind === "routine" && (CHANGE.test(text) || (REFINE.test(text) && !ASKS.test(text.trim()))) ? "routine" : "chat";
 }
+
+// Qué pasó con cada propuesta: el modelo lo necesita para saber si cambiarla o partir de ella.
+const RESULTS = Object.freeze({
+  saved: "La persona la guardó en sus rutinas.",
+  updated: "La persona actualizó su rutina guardada con ella.",
+  started: "La persona empezó ese entrenamiento.",
+  applied: "La persona aplicó los cambios.",
+  undone: "La persona aplicó los cambios y después los deshizo.",
+  profile: "La persona lo guardó en su perfil.",
+});
+const PENDING = "Mostrada en pantalla. La persona todavía no la ha aceptado.";
 
 // Solo viajan las preguntas que obtuvieron respuesta, y al final la que se está haciendo.
 export function conversationMessages(turns) {
   const current = turns.at(-1);
-  const answered = turns.slice(0, -1).filter((turn) => turn.reply.trim()).slice(-HISTORY);
-  return [...answered.flatMap((turn) => [{ role: "user", content: turn.question }, { role: "assistant", content: turn.reply }]), { role: "user", content: current.question }];
+  let size = 0;
+  const answered = turns.slice(0, -1).filter((turn) => turn.reply.trim() || turn.action).slice(-HISTORY).reverse()
+    .filter((turn) => { size += turn.question.length + turn.reply.length + JSON.stringify(turn.action?.input || "").length; return size <= HISTORY_TEXT; }).reverse();
+  const reply = ({ reply: content, action }) => ({ role: "assistant", content, ...(action ? { action: { name: action.name, input: action.input, result: RESULTS[action.result] || PENDING } } : {}) });
+  return [...answered.flatMap((turn) => [{ role: "user", content: turn.question }, reply(turn)]), { role: "user", content: current.question }];
 }
 
 async function send(url, options, fetchImpl) {
@@ -80,24 +107,30 @@ export function eventReader(onEvent) {
   };
 }
 
-// Envía la conversación y entrega el texto a medida que llega. Devuelve el modelo que respondió y si la respuesta quedó cortada.
-export async function askAssistant({ url, code, kind, summary, messages, signal, onText, fetch: fetchImpl = globalThis.fetch.bind(globalThis), silence = SILENCE }) {
+// Envía la conversación y entrega el texto a medida que llega; una propuesta se entrega como { name, json } mientras se escribe.
+// Devuelve el modelo que respondió, si la respuesta quedó cortada, la propuesta completa y los tokens usados.
+export async function askAssistant({ url, code, kind, summary, now = "", messages, signal, onText, onAction = () => {}, fetch: fetchImpl = globalThis.fetch.bind(globalThis), silence = SILENCE }) {
   const connection = new AbortController();
   const stop = () => connection.abort();
   if (signal?.aborted) stop();
   signal?.addEventListener("abort", stop, { once: true });
   let timer;
   const listen = () => { clearTimeout(timer); timer = setTimeout(stop, silence); };
-  let model = "", ending = "", text = "";
+  let model = "", ending = "", text = "", action = null;
+  const usage = {};
+  // Los contadores llegan dos veces y algunos, vacíos la segunda: cuenta el último valor de cada uno.
+  const count = (values = {}) => Object.entries(values || {}).forEach(([key, value]) => { if (Number.isFinite(value)) usage[key] = value; });
   const read = eventReader((event) => {
-    if (event.type === "message_start") model = event.message.model;
+    if (event.type === "message_start") { model = event.message.model; count(event.message.usage); }
+    else if (event.type === "content_block_start" && event.content_block?.type === "tool_use") { action = { index: event.index, name: event.content_block.name, json: "" }; onAction(action); }
     else if (event.type === "content_block_delta" && event.delta.type === "text_delta") { text += event.delta.text; onText(event.delta.text); }
-    else if (event.type === "message_delta") ending = event.delta.stop_reason || ending;
+    else if (event.type === "content_block_delta" && event.delta.type === "input_json_delta" && event.index === action?.index) { action.json += event.delta.partial_json; onAction(action); }
+    else if (event.type === "message_delta") { ending = event.delta.stop_reason || ending; count(event.usage); }
     else if (event.type === "error") throw new AssistantError(event.error?.type === "overloaded_error" ? "busy" : "interrupted");
   });
   try {
     listen();
-    const response = await send(url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${code}` }, body: JSON.stringify({ kind, summary, messages }), signal: connection.signal }, fetchImpl);
+    const response = await send(url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${code}` }, body: JSON.stringify({ kind, actions: true, summary, ...(now ? { now } : {}), messages }), signal: connection.signal }, fetchImpl);
     const reader = response.body.getReader();
     for (;;) {
       const { value, done } = await reader.read();
@@ -108,13 +141,17 @@ export async function askAssistant({ url, code, kind, summary, messages, signal,
   } catch (error) {
     stop();
     if (error instanceof AssistantError || signal?.aborted) throw error;
-    throw new AssistantError(text ? "interrupted" : "unavailable");
+    throw new AssistantError(text || action ? "interrupted" : "unavailable");
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", stop);
   }
   if (ending === "refusal") throw new AssistantError("refused");
   if (!ending) throw new AssistantError("interrupted");
-  if (!text.trim()) throw new AssistantError("unavailable");
-  return { model, cut: ending === "max_tokens" };
+  // Una propuesta solo cuenta si llegó entera: a medias podría parecer una rutina completa y no serlo.
+  let input = null;
+  if (action && ending === "tool_use") try { input = JSON.parse(action.json); } catch { /* se avisa abajo */ }
+  if (action && (input === null || typeof input !== "object" || Array.isArray(input))) throw new AssistantError("proposal");
+  if (!text.trim() && !action) throw new AssistantError("unavailable");
+  return { model, cut: ending === "max_tokens", usage, action: action && { name: action.name, input } };
 }

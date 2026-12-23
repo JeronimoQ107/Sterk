@@ -12,6 +12,8 @@ import { createSnapshots } from '../src/snapshots.js';
 import { APP_VERSION } from '../src/version.js';
 import * as format from '../src/format.js';
 import { createAssistant } from '../src/assistant.js';
+import { createRoutines } from '../src/routine-view.js';
+import { repsText } from '../src/routines.js';
 
 const memory = new Map();
 globalThis.localStorage = { getItem: (key) => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value), removeItem: (key) => memory.delete(key) };
@@ -22,7 +24,7 @@ function setup() {
   const handlers = {}, notices = [], dialogs = [], asked = [], answer = { accept: true };
   const app = { innerHTML: '', addEventListener: (type, fn) => { handlers[type] = fn; }, querySelector: () => null };
   const dummy = { addEventListener() {}, classList: { add() {}, remove() {} } };
-  const context = vm.createContext({ ...data, ...sets, ...format, ...motion, icon, checkMark, homeDashboard, progressDashboard, settingsDashboard, plural, metricsRow, segmented, exerciseOptions, createSnapshots, APP_VERSION, createAssistant, bindWeightControl() {}, bindRepsControl() {}, bindFolds() {}, bindChart() {}, chartState: () => null, morphChart() {},
+  const context = vm.createContext({ ...data, ...sets, ...format, ...motion, icon, checkMark, homeDashboard, progressDashboard, settingsDashboard, plural, metricsRow, segmented, exerciseOptions, createSnapshots, APP_VERSION, createAssistant, createRoutines, repsText, bindWeightControl() {}, bindRepsControl() {}, bindFolds() {}, bindChart() {}, chartState: () => null, morphChart() {},
     // UX-04: las confirmaciones se aceptan y los avisos se anotan; las hojas no se abren de verdad.
     showSheet() {}, ask: (options, accept) => { asked.push(options); if (answer.accept) accept(); }, notice: (text) => notices.push(text), storage, structuredClone, console, crypto: globalThis.crypto,
     document: { querySelector: (selector) => selector === '#app' ? app : selector === 'dialog[open]' ? null : dummy, querySelectorAll: () => [], body: { append() {} },
@@ -453,4 +455,112 @@ test('UI-03: cada cambio de vista tiene su animación y volver a dibujar la mism
   assert.deepEqual([kind('history', 'history-detail'), kind('history-detail', 'history')], ['push', 'pop']);
   assert.deepEqual([kind('home', 'builder'), kind('builder', 'home'), kind('builder', 'exercise')], ['push', 'pop', 'push']);
   assert.deepEqual([kind('exercise', 'complete'), kind('complete', 'home')], ['finish', 'fade']);
+});
+
+// UX-01 e IA-02: rutinas y asistente dentro de la app.
+const routineItem = (id, extra = {}) => { const { name, muscleGroup, category } = data.DEFAULT_EXERCISES.find((item) => item.id === id); return { exerciseId: id, exercise: name, muscleGroup, category, sets: 1, repsMin: 5, repsMax: 5, weight: 100, step: 5, since: '2026-01-01T00:00:00.000Z', ...extra }; };
+const saveRoutine = () => storage.saveRoutine({ id: 'r', name: 'Prueba', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', days: [{ name: 'Empuje', exercises: [routineItem('bench-press'), routineItem('shoulder-press')] }, { name: 'Tirón', exercises: [routineItem('lat-pulldown')] }] });
+const finish = ({ run, click }) => { for (const index of storage.getActiveSession().exercises.keys()) { run(`goToExercise(${index})`); click({ toggleSet: '0' }); } click({ action: 'finish-session' }); };
+
+test('without routines or an active assistant, Inicio and the exercise screen stay as they were', () => {
+  const { run, app } = setup();
+  run('goHome();');
+  assert.match(app.innerHTML, /data-action="new-session">Empezar entrenamiento</);
+  assert.doesNotMatch(app.innerHTML, /Te toca|asistente/i);
+  run('state.view = "builder"; render();');
+  assert.doesNotMatch(app.innerHTML, /Tus rutinas/);
+  run('state.builderSelection = ["pec-deck"]; startSession();');
+  assert.doesNotMatch(app.innerHTML, /asistente|objetivo/i);
+  assert.equal('plan' in storage.getActiveSession(), false);
+});
+
+test('a routine day starts from Inicio, follows its order and raises the weight when it was completed', () => {
+  const view = setup();
+  saveRoutine();
+  view.run('goHome();');
+  assert.match(view.app.innerHTML, /Te toca.*Prueba.*Empuje.*Bench Press · Shoulder Press.*Empezar Empuje.*Elegir otros ejercicios/s);
+  view.click({ action: 'routine-start', routineId: 'r', day: '0' });
+  assert.deepEqual(storage.getActiveSession().exercises.map((item) => [item.exercise, item.sets[0].weight, item.sets[0].reps, item.sets[0].completed]), [['Bench Press', 100, 5, false], ['Shoulder Press', 100, 5, false]]);
+  assert.match(view.app.innerHTML, /objetivo 5</);
+  finish(view);
+  const [session] = storage.getCompletedSessions();
+  assert.deepEqual(session.plan, { id: 'r', day: 0 });
+  view.run('goHome();');
+  assert.match(view.app.innerHTML, /Empezar Tirón/);
+  view.click({ action: 'routine-start', routineId: 'r', day: '1' });
+  finish(view);
+  view.run('goHome();');
+  view.click({ action: 'routine-start', routineId: 'r', day: '0' });
+  assert.equal(storage.getActiveSession().exercises[0].sets[0].weight, 105);
+  assert.match(view.app.innerHTML, /5 lb más: la última vez completaste todas las series/);
+  // Borrar el entrenamiento corrige por dónde va la rutina.
+  view.run('storage.clearActiveSession(); goHome();');
+  storage.deleteSession(storage.getCompletedSessions()[1].id);
+  view.run('goHome();');
+  assert.match(view.app.innerHTML, /Empezar Tirón/);
+});
+
+test('starting a routine asks before replacing the workout in progress', () => {
+  const { run, click, asked, answer } = setup();
+  saveRoutine();
+  run('state.builderSelection = ["pec-deck"]; startSession();');
+  const { id } = storage.getActiveSession();
+  answer.accept = false;
+  click({ action: 'routine-start', routineId: 'r', day: '0' });
+  assert.equal(asked.at(-1).title, '¿Reemplazar la sesión en curso?');
+  assert.equal(storage.getActiveSession().id, id);
+  answer.accept = true;
+  click({ action: 'routine-start', routineId: 'r', day: '0' });
+  assert.deepEqual(storage.getActiveSession().plan, { id: 'r', day: 0 });
+});
+
+test('the routine screen shows the weights for today and survives being deleted', () => {
+  const { run, click, app } = setup();
+  saveRoutine();
+  run('goHome();');
+  click({ routine: 'r' });
+  assert.match(app.innerHTML, /Día 1 · Empuje.*Te toca.*Bench Press.*1 × 5 · 100 lb.*Día 2 · Tirón.*Cambiar el nombre.*Eliminar rutina/s);
+  assert.doesNotMatch(app.innerHTML, /Cambiar con el asistente/);
+  click({ action: 'routine-delete' });
+  assert.deepEqual(storage.getRoutines(), []);
+  assert.equal(run('state.view'), 'home');
+  run('state.view = "routine"; render();');
+  assert.equal(run('state.view'), 'home');
+});
+
+test('opening the assistant during an exercise does not register it, and going back reads the workout again', () => {
+  const { run, click, app } = setup();
+  storage.saveAssistantCode('codigo');
+  run('state.builderSelection = ["bench-press", "pec-deck"]; startSession();');
+  click({ toggleSet: '0' });
+  assert.match(app.innerHTML, /data-view="assistant" aria-label="Preguntar al asistente"/);
+  click({ view: 'assistant' });
+  assert.equal(run('state.view'), 'assistant');
+  assert.match(app.innerHTML, /data-view="exercise">.*Entrenamiento.*está ocupada/s);
+  assert.equal(storage.getEntries().length, 0);
+  const session = storage.getActiveSession();
+  session.exercises.pop();
+  run('updateSession')(session);
+  click({ view: 'exercise' });
+  assert.equal(run('state.session.exercises.length'), 1);
+  assert.equal(run('draft().sets[0].completed'), true);
+});
+
+test('going from the chat to a routine and back always leads home', () => {
+  const { run, click } = setup();
+  storage.saveAssistantCode('codigo');
+  saveRoutine();
+  const back = (view) => run('(view) => { state.view = view; render("pop"); }')(view);
+  run('goHome();');
+  click({ routine: 'r' });
+  click({ action: 'routine-ask' });
+  assert.deepEqual([run('state.view'), run('state.assistantFrom')], ['assistant', 'routine']);
+  click({ routine: 'r' });
+  assert.deepEqual([run('state.view'), run('state.routineFrom')], ['routine', 'home']);
+  back('home');
+  click({ view: 'assistant' });
+  click({ routine: 'r' });
+  assert.equal(run('state.routineFrom'), 'assistant');
+  click({ action: 'routine-ask' });
+  assert.equal(run('state.assistantFrom'), 'home');
 });

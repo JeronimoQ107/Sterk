@@ -62,6 +62,19 @@ export function showSheet(dialog) {
   dialog.showModal();
 }
 
+// Hoja con contenido propio (un formulario, por ejemplo). `data-close` la cierra; quien la abre atiende el resto.
+export function openSheet({ className = "", title, body }) {
+  const dialog = document.createElement("dialog");
+  dialog.className = className;
+  dialog.setAttribute("aria-label", title);
+  dialog.innerHTML = `<h2 tabindex="-1" autofocus>${escapeHtml(title)}</h2>${body}`;
+  dialog.addEventListener("click", (event) => { if (event.target.closest("[data-close]")) dialog.close(); });
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  showSheet(dialog);
+  return dialog;
+}
+
 function build({ title, text, buttons }) {
   const opener = document.activeElement;
   const dialog = document.createElement("dialog");

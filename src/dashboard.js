@@ -159,6 +159,6 @@ export function settingsDashboard(sessions, customCount, snapshots = null, assis
     <p class="ui-group-footer">Archivo, con licencia SIL Open Font License. Phosphor Icons, con licencia MIT.</p>
     <h2 class="ui-group-header">Borrar datos</h2>
     <div class="ui-group"><button class="ui-row ui-row-danger" data-action="clear-data"><span class="ui-row-icon">${icon('trash')}</span><span class="ui-row-main">Borrar todos los datos</span></button></div>
-    <p class="ui-group-footer">Elimina historial, entrenamiento en curso, ejercicios propios y preferencias de este dispositivo. Las copias automáticas se conservan.</p>
+    <p class="ui-group-footer">Elimina historial, entrenamiento en curso, rutinas, ejercicios propios y preferencias de este dispositivo. Las copias automáticas se conservan.</p>
     <p class="version">Sterk · Versión ${APP_VERSION}</p>`;
 }

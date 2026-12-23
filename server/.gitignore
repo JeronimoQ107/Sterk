@@ -1,5 +1,5 @@
 node_modules/
 .wrangler/
-comparacion.md
+prueba-real.md
 .dev.vars*
 !.dev.vars.example

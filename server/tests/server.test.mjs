@@ -2,12 +2,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LIMITS, MODELS, buildMessages, handle } from '../src/index.js';
-import { SYSTEM_PROMPT } from '../src/prompt.js';
+import { SYSTEM_PROMPT, TEXT_PROMPT } from '../src/prompt.js';
+import { NEW_GROUPS, TOOLS } from '../src/tools.js';
+import { MUSCLE_GROUPS } from '../../src/data.js';
+import { EQUIPMENT, GOALS } from '../../src/training-summary.js';
 import { simulatedClaude } from '../scripts/simulated-claude.mjs';
 
 const ORIGIN = 'https://sterk.example';
 const env = { ANTHROPIC_API_KEY: 'clave-simulada', ACCESS_CODE: 'codigo-de-prueba-largo', ALLOWED_ORIGINS: `${ORIGIN}, http://127.0.0.1:8083` };
-const question = (extra = {}) => ({ kind: 'chat', summary: 'Fecha de hoy: martes', messages: [{ role: 'user', content: '¿Qué entreno hoy?' }], ...extra });
+const question = (extra = {}) => ({ kind: 'chat', summary: 'Fecha de hoy: martes', messages: [{ role: 'user', content: '¿Cómo voy?' }], ...extra });
 const request = (body, { method = 'POST', code = env.ACCESS_CODE, origin = ORIGIN } = {}) => new Request('https://asistente.example/', { method, headers: { ...(origin ? { Origin: origin } : {}), ...(code ? { Authorization: `Bearer ${code}` } : {}) }, ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }) });
 const errorOf = async (response) => [response.status, (await response.json()).error];
 console.error = () => {};
@@ -22,7 +25,9 @@ test('a chat question goes to Haiku and a routine to Sonnet, with the reply pass
     assert.match(text, /event: message_start/);
     assert.match(text, /"stop_reason":"end_turn"/);
     assert.equal(sent.body.model, model);
-    assert.equal(sent.body.system, SYSTEM_PROMPT);
+    // Una app anterior a 1.15.0 no sabe mostrar propuestas: sigue recibiendo lo mismo que antes.
+    assert.equal(sent.body.system, TEXT_PROMPT);
+    assert.equal(sent.body.tools, undefined);
     assert.equal(sent.body.stream, true);
     assert.equal(sent.body.max_tokens, MODELS[kind].max_tokens);
     // Estos modelos rechazan con un 400 los parámetros de muestreo.
@@ -40,6 +45,38 @@ test('the summary goes once, in the first message, and is marked for reuse', () 
     { role: 'assistant', content: [{ type: 'text', text: 'dos' }] },
     { role: 'user', content: [{ type: 'text', text: 'tres', cache_control: { type: 'ephemeral' } }] },
   ]);
+});
+
+test('the current app gets the tools, and the proposal passes through as it is written', async () => {
+  let sent;
+  const response = await handle(request(question({ actions: true, kind: 'routine', messages: [{ role: 'user', content: 'Crea una rutina' }] })), env, { fetch: simulatedClaude({ onRequest: (call) => { sent = call.body; } }) });
+  const text = await response.text();
+  assert.equal(sent.system, SYSTEM_PROMPT);
+  assert.deepEqual(sent.tools.map((tool) => tool.name), ['proponer_plan', 'ajustar_entrenamiento', 'guardar_perfil']);
+  assert(sent.tools.every((tool) => tool.eager_input_streaming === true));
+  // Sonnet 5.6 rechaza forzar una herramienta: solo se limita a una por respuesta.
+  assert.deepEqual(sent.tool_choice, { type: 'auto', disable_parallel_tool_use: true });
+  assert.match(text, /"type":"tool_use".*"name":"proponer_plan"/);
+  assert.match(text, /"stop_reason":"tool_use"/);
+});
+
+test('the tools only offer values the app understands', () => {
+  assert.deepEqual(NEW_GROUPS, Object.keys(MUSCLE_GROUPS));
+  const profile = TOOLS.find((tool) => tool.name === 'guardar_perfil').input_schema.properties;
+  assert.deepEqual(profile.objetivo.enum, Object.keys(GOALS));
+  assert.deepEqual(profile.equipo.enum, Object.keys(EQUIPMENT));
+});
+
+test('an earlier proposal goes back with what the person did with it, and the live workout with the last question', () => {
+  const action = { name: 'proponer_plan', input: { nombre: 'x' }, result: 'La persona la guardó.' };
+  const body = { actions: true, summary: 'R', now: 'EN CURSO', messages: [{ role: 'user', content: 'uno' }, { role: 'assistant', content: '', action }, { role: 'user', content: 'dos' }] };
+  assert.deepEqual(buildMessages(body).slice(1), [
+    { role: 'assistant', content: [{ type: 'tool_use', id: 'propuesta_1', name: 'proponer_plan', input: { nombre: 'x' } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'propuesta_1', content: 'La persona la guardó.' }, { type: 'text', text: '<ahora>\nEN CURSO\n</ahora>' }, { type: 'text', text: 'dos' }] },
+  ]);
+  assert.deepEqual(buildMessages({ ...body, now: undefined }).at(-1).content.at(-1), { type: 'text', text: 'dos', cache_control: { type: 'ephemeral' } });
+  const bad = (extra) => ({ ...body, messages: [body.messages[0], { ...body.messages[1], ...extra }, body.messages[2]] });
+  for (const wrong of [bad({ action: { ...action, name: 'borrar_todo' } }), bad({ action: { ...action, input: 'x' } }), bad({ action: { ...action, result: '' } }), bad({ action: { ...action, result: 'x'.repeat(LIMITS.result + 1) } }), bad({ action: { ...action, input: { nombre: 'x'.repeat(LIMITS.text) } } }), bad({ action: null }), { ...body, actions: undefined }, { ...body, now: 'x'.repeat(LIMITS.now + 1) }, { ...body, now: 7 }, { ...body, messages: [{ ...body.messages[0], action }] }]) assert.equal(buildMessages(wrong), null);
 });
 
 test('without the right code nothing reaches Claude', async () => {

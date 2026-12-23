@@ -1,5 +1,6 @@
 import { DEFAULT_EXERCISES, LEGACY_ROUTINES } from "./data.js";
 import { SIDES, normalizeSet, setReps, setVolume, parts } from "./sets.js";
+import { normalizeRoutine } from "./routines.js";
 
 const KEYS = Object.freeze({
   entries: "sterk:v1:workout-entries",
@@ -7,14 +8,22 @@ const KEYS = Object.freeze({
   sessions: "sterk:v1:completed-sessions",
   settings: "sterk:v1:settings",
   customExercises: "sterk:v1:custom-exercises",
+  routines: "sterk:v1:routines", // UX-01, desde 1.15.0
 });
 
 const LEGACY_ENTRIES_KEY = "gym-tracker:v0:workout-entries";
 
-// IA-01: código de acceso y última conversación del asistente. No son datos de entrenamiento: van fuera de KEYS para
+// IA-01: código de acceso, conversaciones y gasto del asistente. No son datos de entrenamiento: van fuera de KEYS para
 // que no entren en respaldos ni copias automáticas (el código es personal) ni puedan bloquear el resto de la app.
 const ASSISTANT_CODE_KEY = "sterk:v1:assistant-code";
 const ASSISTANT_CHAT_KEY = "sterk:v1:assistant-chat";
+const ASSISTANT_HISTORY_KEY = "sterk:v1:assistant-history";
+const ASSISTANT_USAGE_KEY = "sterk:v1:assistant-usage";
+// Todos los datos comparten unos 5 MB: las conversaciones antiguas se descartan antes de quitar sitio a los entrenamientos.
+const HISTORY_LIMITS = Object.freeze({ conversations: 10, characters: 150_000 });
+const validTurns = (turns) => (Array.isArray(turns) ? turns.filter((turn) => isRecord(turn) && ["id", "question", "reply", "status"].every((field) => typeof turn[field] === "string")) : []);
+function readAssistant(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
+function writeAssistant(key, value) { try { if (value) localStorage.setItem(key, JSON.stringify(value)); else localStorage.removeItem(key); } catch { /* sin espacio o sin acceso */ } }
 
 const KEY_LABELS = Object.freeze({
   [KEYS.entries]: "historial de ejercicios",
@@ -22,6 +31,7 @@ const KEY_LABELS = Object.freeze({
   [KEYS.sessions]: "entrenamientos finalizados",
   [KEYS.settings]: "preferencias",
   [KEYS.customExercises]: "ejercicios propios",
+  [KEYS.routines]: "rutinas",
 });
 
 // DATA-02: una clave que no se puede leer no equivale a datos ausentes. Se conserva su valor
@@ -45,6 +55,7 @@ const SHAPES = {
   [KEYS.sessions]: listOfRecords,
   [KEYS.settings]: (value) => (isRecord(value) ? value : invalidFormat()),
   [KEYS.customExercises]: listOfRecords,
+  [KEYS.routines]: (value) => listOfRecords(value).map(normalizeRoutine),
 };
 
 // Lee y valida una clave. Un fallo de acceso, un JSON inválido o un formato que no se puede
@@ -325,6 +336,11 @@ function checkCustomExercise(exercise, where) {
   checkFields(exercise, [[isText, ["category", "muscleGroup"]], [isFlag, ["archived", "custom"]]], where);
 }
 
+function checkRoutine(routine, where) {
+  checkFields(routine, [[isText, ["name"]], [isDate, ["createdAt", "updatedAt"]]], where);
+  try { normalizeRoutine(routine); } catch { throw new InvalidBackupError(where); }
+}
+
 // Devuelve el valor de cada clave listo para guardarse, o lanza InvalidBackupError sin tocar nada.
 function prepareBackup(data) {
   if (!isRecord(data) || data.app !== "Sterk" || ![1, 2, 3, 4].includes(data.version) || !Array.isArray(data.entries)) {
@@ -337,6 +353,7 @@ function prepareBackup(data) {
   checkList(sessions, "entrenamientos finalizados", checkSession);
   if (data.settings != null && !isRecord(data.settings)) throw new InvalidBackupError("preferencias");
   if (data.activeSession != null) checkActiveSession(data.activeSession);
+  if (data.routines != null) checkList(data.routines, "rutinas", checkRoutine);
 
   const catalog = catalogWith(customExercises);
   const prepared = [
@@ -345,6 +362,8 @@ function prepareBackup(data) {
     [KEYS.sessions, sessions],
     [KEYS.settings, data.settings || { trackingMode: "exercise" }],
     [KEYS.activeSession, data.activeSession ? normalizeActiveSession(data.activeSession, catalog) : undefined],
+    // Las copias anteriores a 1.15.0 no llevan rutinas: eso no significa que no haya, así que se conservan las actuales.
+    ...(data.routines != null ? [[KEYS.routines, data.routines.map(normalizeRoutine)]] : []),
   ];
   // Lo guardado debe leerse después sin problemas: la misma comprobación que se aplica al abrir la app.
   prepared.forEach(([key, value]) => {
@@ -422,9 +441,10 @@ export const storage = {
   // Falla si una copia está incompleta o dañada, sin tocar los datos.
   validateRawData(data) { validateSnapshotData(data); },
   // Sustituye todas las claves por el texto exacto de una copia; las ausentes en la copia se eliminan.
+  // Las rutinas son la excepción: una copia de antes de 1.15.0 no las conoce, y restaurarla no debe borrarlas.
   restoreRawData(data) {
     validateSnapshotData(data);
-    commitRaw(SNAPSHOT_KEYS.map((key) => [key, data[key]]));
+    commitRaw(SNAPSHOT_KEYS.filter((key) => key !== KEYS.routines || data[key] !== undefined).map((key) => [key, data[key]]));
     this.checkData();
   },
   getExerciseCatalog({ includeArchived = false } = {}) {
@@ -447,6 +467,18 @@ export const storage = {
     if (item) item.archived = true;
     return write(KEYS.customExercises, custom);
   },
+  // UX-01: rutinas guardadas, de la más antigua a la más reciente.
+  getRoutines() { return read(KEYS.routines, []); },
+  saveRoutine(routine) {
+    const routines = readForUpdate(KEYS.routines, []);
+    const normalized = normalizeRoutine(routine);
+    const index = routines.findIndex((item) => item.id === normalized.id);
+    if (index >= 0) routines[index] = normalized;
+    else routines.push(normalized);
+    write(KEYS.routines, routines);
+    return normalized;
+  },
+  deleteRoutine(id) { return write(KEYS.routines, readForUpdate(KEYS.routines, []).filter((routine) => routine.id !== id)); },
   getEntries() { return read(KEYS.entries, []); },
   getExerciseHistory(exerciseId, exerciseName) {
     return this.getEntries().filter((entry) => entry.exerciseId === exerciseId || entry.exercise === exerciseName).sort((a, b) => new Date(b.recordedAt) - new Date(a.recordedAt));
@@ -528,17 +560,28 @@ export const storage = {
   getAssistantCode() { try { return localStorage.getItem(ASSISTANT_CODE_KEY) || ""; } catch { return ""; } },
   saveAssistantCode(code) { if (code) localStorage.setItem(ASSISTANT_CODE_KEY, code); else localStorage.removeItem(ASSISTANT_CODE_KEY); },
   // La conversación se puede volver a pedir: si no se lee, se empieza otra, y si no cabe, se sigue sin guardarla.
-  getAssistantChat() {
-    try {
-      const turns = JSON.parse(localStorage.getItem(ASSISTANT_CHAT_KEY) || "[]");
-      return Array.isArray(turns) ? turns.filter((turn) => isRecord(turn) && ["id", "question", "reply", "status"].every((field) => typeof turn[field] === "string")) : [];
-    } catch { return []; }
+  getAssistantChat() { return validTurns(readAssistant(ASSISTANT_CHAT_KEY, [])); },
+  saveAssistantChat(turns) { writeAssistant(ASSISTANT_CHAT_KEY, turns.length && turns); },
+  // Conversaciones anteriores, de la más reciente a la más antigua.
+  getAssistantHistory() {
+    const saved = readAssistant(ASSISTANT_HISTORY_KEY, []);
+    return (Array.isArray(saved) ? saved : []).filter((item) => isRecord(item) && typeof item.id === "string").map((item) => ({ ...item, turns: validTurns(item.turns) })).filter((item) => item.turns.length);
   },
-  saveAssistantChat(turns) {
-    try { if (turns.length) localStorage.setItem(ASSISTANT_CHAT_KEY, JSON.stringify(turns)); else localStorage.removeItem(ASSISTANT_CHAT_KEY); } catch { /* sin espacio o sin acceso */ }
+  saveAssistantHistory(conversations) {
+    let characters = 0;
+    const kept = conversations.slice(0, HISTORY_LIMITS.conversations).filter((item) => { characters += JSON.stringify(item).length; return characters <= HISTORY_LIMITS.characters; });
+    writeAssistant(ASSISTANT_HISTORY_KEY, kept.length && kept);
   },
+  // Preguntas y gasto aproximado del mes en curso: { month: "2026-12", questions, usd }.
+  getAssistantUsage(month) {
+    const saved = readAssistant(ASSISTANT_USAGE_KEY, null);
+    return isRecord(saved) && saved.month === month && Number.isFinite(saved.questions) && Number.isFinite(saved.usd) ? saved : { month, questions: 0, usd: 0 };
+  },
+  addAssistantUsage(month, usd) { const { questions, usd: before } = this.getAssistantUsage(month); writeAssistant(ASSISTANT_USAGE_KEY, { month, questions: questions + 1, usd: before + usd }); },
+  // Al desactivar el asistente no queda nada suyo en el teléfono, salvo el perfil, que está en las preferencias.
+  clearAssistant() { [ASSISTANT_CODE_KEY, ASSISTANT_CHAT_KEY, ASSISTANT_HISTORY_KEY, ASSISTANT_USAGE_KEY].forEach((key) => localStorage.removeItem(key)); },
   exportData() {
-    const backup = { app: "Sterk", version: 4, exportedAt: new Date().toISOString(), entries: this.getEntries(), completedSessions: this.getCompletedSessions(), activeSession: this.getActiveSession(), settings: this.getSettings(), customExercises: read(KEYS.customExercises, []) };
+    const backup = { app: "Sterk", version: 4, exportedAt: new Date().toISOString(), entries: this.getEntries(), completedSessions: this.getCompletedSessions(), activeSession: this.getActiveSession(), settings: this.getSettings(), customExercises: read(KEYS.customExercises, []), routines: this.getRoutines() };
     // Si alguna clave no se puede leer, la copia incluye su texto original para poder recuperarla a mano.
     const unreadable = [...problems.values()].filter((problem) => typeof problem.raw === "string");
     if (unreadable.length) backup.unreadableData = Object.fromEntries(unreadable.map((problem) => [problem.key, problem.raw]));
@@ -568,6 +611,7 @@ export const storage = {
   },
   clearAll() {
     commit(Object.values(KEYS).map((key) => [key, undefined]));
-    [LEGACY_ENTRIES_KEY, ASSISTANT_CODE_KEY, ASSISTANT_CHAT_KEY].forEach((key) => localStorage.removeItem(key));
+    localStorage.removeItem(LEGACY_ENTRIES_KEY);
+    this.clearAssistant();
   },
 };

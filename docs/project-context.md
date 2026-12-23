@@ -15,7 +15,7 @@ Desde noviembre de 2026, varias personas cercanas la prueban instalada en sus iP
 5. Evitar servicios de pago cuando exista una alternativa gratuita razonable.
 6. Considerar Excel como exportación opcional para análisis, sin convertirlo en base de datos.
 
-## Estado implementado — 1.14.0
+## Estado implementado — 1.15.0
 
 - HTML, CSS y JavaScript vanilla, sin frameworks ni backend. Persistencia mediante una capa `storage` sobre `localStorage`.
 - Catálogo de **60 ejercicios predeterminados**, búsqueda por nombres y alias en español e inglés sin distinguir acentos, grupos musculares y categorías Push/Pull/Legs. Se pueden crear y archivar ejercicios personalizados.
@@ -30,7 +30,8 @@ Desde noviembre de 2026, varias personas cercanas la prueban instalada en sus iP
 - Historial por entrenamiento con detalles, cambio de fecha y eliminación. **Todavía no permite editar peso, repeticiones o series de una sesión finalizada**.
 - Inicio con acceso al último entrenamiento; Progreso con periodos de 30/90 días o todo el historial, actividad, rendimiento estimado, volumen, repeticiones, récords del periodo y series por grupo muscular.
 - Respaldo JSON **V4**, importación compatible con V1–V4 y migración del historial V0. Una clave ilegible se conserva sin sobrescribirla y la app avisa (DATA-02); un respaldo dañado se rechaza antes de escribir y los datos anteriores no cambian (DATA-01). Al abrir cada versión nueva se guarda una copia automática en el dispositivo; Ajustes conserva las tres últimas y permite restaurarlas y deshacer la restauración (DATA-03).
-- Asistente con Claude dentro de la app (IA-01, 1.14.0): chat que responde a partir de un resumen de los entrenamientos calculado por Sterk. Solo lee datos y solo envía el resumen cuando se le pregunta. La app y su servidor en Cloudflare están publicados desde el 2026-12-23. Se activa en Ajustes con un código de acceso. **Las respuestas reales de Claude aún no se han comprobado**: hasta ahora solo se ha probado con respuestas simuladas.
+- Rutinas guardadas (UX-01, 1.15.0): se crean desde el asistente y se usan sin él. Inicio propone el día que toca, y el peso sube cuando la vez anterior se completaron todas las series. Se pueden editar series, repeticiones y pesos, cambiar el nombre y eliminar. Crear una desde cero o añadirle ejercicios a mano sigue pendiente.
+- Asistente con Claude dentro de la app (IA-01, 1.14.0): chat que responde a partir de un resumen de los entrenamientos calculado por Sterk, que solo se envía cuando se le pregunta. Desde 1.15.0 (IA-02) prepara entrenamientos, rutinas, cambios en el entrenamiento en curso y datos del perfil; nada cambia hasta que la persona toca el botón. También se puede abrir durante un ejercicio y al terminar. Ajustes muestra el gasto aproximado del mes. La app y su servidor en Cloudflare están publicados desde el 2026-12-23. Se activa en Ajustes con un código de acceso. El usuario confirmó que las respuestas de la 1.14.0 funcionan; **las propuestas de la 1.15.0 solo se han probado con respuestas simuladas**.
 - PWA con manifiesto, iconos y service worker para recursos offline. La validación completa en un iPhone físico sigue pendiente.
 
 ## Reglas de producto
@@ -47,7 +48,7 @@ Desde noviembre de 2026, varias personas cercanas la prueban instalada en sus iP
 
 Backend para los datos, autenticación, sincronización remota, Microsoft Graph, OneDrive, temporizadores manuales de ejercicio o descanso, RIR/RPE, velocidad de ejecución y analítica predictiva avanzada permanecen pospuestos. El único servidor es el del asistente (IA-01), que no guarda datos. IndexedDB y la exportación CSV/XLSX son posibilidades futuras, no componentes implementados.
 
-Las propuestas del análisis de la aplicación —plantillas, edición del historial, unidades y mejores comparaciones, entre otras— **no constituyen aprobación para implementarlas**. Su prioridad y estado se consultan en el roadmap.
+Las propuestas del análisis de la aplicación —edición del historial, unidades y mejores comparaciones, entre otras— **no constituyen aprobación para implementarlas**. Su prioridad y estado se consultan en el roadmap.
 
 ## Organización del desarrollo
 
@@ -76,3 +77,4 @@ Una mejora puede afectar varias carpetas y seguir siendo un solo objetivo. Se ut
 | 2026-11-24 | Interfaz premium (UI-03): fuente Archivo e iconos Phosphor copiados en el repositorio, animaciones sin librerías, barras flotantes (pestañas solo con iconos) y confirmaciones propias. Se conservan la paleta y la dirección iOS nativo. Aprobada con una maqueta antes de tocar el código. | Implementada en 1.11.0 |
 | 2026-11-24 | En el repositorio, solo las imágenes y animaciones ya renderizadas (`assets/exercises/`). Los archivos del modelo (`.blend`, scripts, atlas y documentación) se guardan en el PC, en la carpeta `Sterk-modelo`, con su propio historial de Git local. | Vigente |
 | 2026-12-23 | Añadir un asistente con Claude integrado en Sterk, sin salir de la app (IA-01). La suscripción de Claude no se puede usar dentro de otra app, así que se paga por uso con saldo prepago: Claude Haiku 5.5 para las consultas y Claude Sonnet 5.6 solo para rutinas, para mantener el coste cerca de cero. Requiere un servidor mínimo (Cloudflare Worker, plan gratuito) que guarda la clave; se entra con un código de acceso, al principio solo para quien paga. Cambia la decisión del 2026-09-02 de posponer el backend solo para este uso: los entrenamientos siguen únicamente en el teléfono. | Publicada en 1.14.0 |
+| 2026-12-23 | El asistente puede preparar entrenamientos, rutinas, cambios en el entrenamiento en curso y datos del perfil, pero solo propone: cada cambio lo hace la persona con un toque. No edita ni borra entrenamientos terminados, porque esos datos solo existen en el teléfono y un error no se podría deshacer. Las rutinas guardadas funcionan sin el asistente (IA-02, UX-01). | Implementada en 1.15.0 |
