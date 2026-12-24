@@ -1,6 +1,6 @@
 # Sterk
 
-PWA personal para registrar entrenamientos desde un iPhone con pocos toques. Versión actual: **1.16.0**. HTML, CSS y JavaScript vanilla, con datos locales en el navegador.
+PWA personal para registrar entrenamientos desde un iPhone con pocos toques. Versión actual: **1.17.0**. HTML, CSS y JavaScript vanilla, con datos locales en el navegador.
 
 ## Ejecutar y comprobar
 
@@ -31,7 +31,7 @@ Abre `http://127.0.0.1:8083`. Las pruebas usan almacenamiento y entorno simulado
 - Rutinas guardadas: Inicio propone el día que toca y sube el peso cuando se completó la vez anterior.
 - Asistente con Claude (IA-01, IA-02), que responde a partir de los entrenamientos guardados y prepara entrenamientos, rutinas y cambios que se aplican con un toque. Se activa en Ajustes con un código de acceso y necesita su propio servidor ([server/README.md](server/README.md)).
 
-Pec Deck, Barbell Squat, Bench Press, Romanian Deadlift, Leg Extension, Lat Pulldown, T-Bar Row, Overhead Triceps Extension, Shoulder Press, Biceps Curl, Barbell Row, Pull-Up y Leg Press tienen ilustración; los demás muestran un icono. Todos ellos, menos Pec Deck, también tienen animación de la técnica en la pantalla del ejercicio («Ver técnica», plegada por defecto). El detalle del historial permite ajustar la fecha y eliminar datos, pero aún no editar peso y repeticiones guardados.
+De los 60 ejercicios del catálogo, 57 tienen ilustración y animación de la técnica; Triceps Extension, Leg Curl y Calf Raise, que son nombres genéricos, muestran un icono, igual que los ejercicios personalizados. La animación está en la pantalla del ejercicio («Ver técnica», plegada por defecto). El detalle del historial permite ajustar la fecha y eliminar datos, pero aún no editar peso y repeticiones guardados.
 
 ## Estructura actual
 

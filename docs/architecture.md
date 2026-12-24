@@ -1,6 +1,6 @@
 # Arquitectura de Sterk
 
-> Implementación revisada: **1.16.0, 2026-12-23**. Producto y decisiones: [project-context.md](project-context.md). Pendientes: [roadmap.md](roadmap.md). Flujo de desarrollo: [development-workflow.md](development-workflow.md).
+> Implementación revisada: **1.17.0, 2026-12-23**. Producto y decisiones: [project-context.md](project-context.md). Pendientes: [roadmap.md](roadmap.md). Flujo de desarrollo: [development-workflow.md](development-workflow.md).
 
 ## Implementación actual
 
@@ -37,7 +37,7 @@ La aplicación utiliza HTML/CSS y módulos ES de JavaScript, sin framework ni de
 | `src/routine-view.js` | Rutinas en Inicio, en el constructor y en su propia pantalla. |
 | `server/` | Cloudflare Worker que guarda la clave de Claude ([server/README.md](../server/README.md)). |
 | `assets/fonts/` | Archivo (SIL OFL), variable en peso y ancho. Las licencias de la fuente y los iconos están en `docs/licencias/`. |
-| `assets/exercises/` | Imágenes del catálogo (`pec-deck.webp`, `barbell-squat.webp`, `bench-press.webp`, `romanian-deadlift.webp`, `leg-extension.webp`, `lat-pulldown.webp`, `t-bar-row.webp`, `overhead-triceps-extension.webp`, `shoulder-press.webp`, `biceps-curl.webp`, `barbell-row.webp`, `pull-up.webp`, `leg-press.webp`) y animaciones de la técnica en MP4, una por modo de color (`<ejercicio>-claro.mp4`, `<ejercicio>-oscuro.mp4`). Todas menos la de Pec Deck se renderizan con un modelo de Blender que se guarda fuera del repositorio. |
+| `assets/exercises/` | Imágenes del catálogo (`<ejercicio>.webp`, con el identificador del ejercicio; 57 de 60) y animaciones de la técnica en MP4, una por modo de color (`<ejercicio>-claro.mp4`, `<ejercicio>-oscuro.mp4`). Todas se renderizan con un modelo de Blender que se guarda fuera del repositorio. |
 | `service-worker.js` | Caché del shell y recursos offline. |
 | `tests/`, `scripts/` | Pruebas con almacenamiento/DOM simulados y servidor local. `tests/fixtures/storage-v1.7.3.json` contiene un estado sintético escrito por 1.7.3 para comprobar compatibilidad (QA-03). |
 
@@ -131,7 +131,7 @@ La gráfica alterna rendimiento, volumen o repeticiones; compara las dos última
 
 La exportación JSON V4 incluye entradas, sesiones finalizadas, sesión activa, ajustes, ejercicios personalizados y, desde 1.15.0, rutinas. Se aceptan versiones V1–V4 y se normalizan sus datos. Importar valida primero el contenido completo del respaldo (entradas, series y lados, sesiones, preferencias, sesión en curso y ejercicios propios) y lanza `InvalidBackupError` sin escribir nada si una sección está dañada; cada valor preparado debe superar además la comprobación de lectura, para no dejar claves ilegibles (DATA-01). Esa validación solo se aplica a los respaldos; los datos guardados se leen como antes. Después se bloquea si alguna clave local es ilegible y restaura los datos anteriores si una escritura falla, avisando si esa restauración tampoco fue posible. Ajustes valida el archivo antes de pedir confirmación.
 
-El manifiesto incluye iconos PNG de 192/512 px e iOS usa uno de 180 px. El service worker precarga el shell, incluidos los controles de repeticiones, las imágenes y las animaciones de `assets/exercises/`, pidiendo cada archivo a la red con `cache: "reload"`; si uno falla, la instalación falla y sigue la versión anterior. Responde solo desde la caché de su versión (HTML incluido), así que todos los archivos de una carga pertenecen a la misma versión. Al activarse borra solo cachés `sterk-*` anteriores. Sin conexión, una navegación abre `index.html` guardado; un recurso ausente devuelve error. Safari pide los vídeos por rangos y no reproduce uno que reciba entero, así que una petición con `Range` se responde desde la caché con el trozo pedido (206). Su versión actual es `sterk-v1-10-1`; `npm test` comprueba que coincide con `package.json` y `APP_VERSION` y que el precaché lista exactamente los archivos de `src/`, `icons/` y `assets/exercises/`.
+El manifiesto incluye iconos PNG de 192/512 px e iOS usa uno de 180 px. El service worker precarga el shell, incluidos los controles de repeticiones, las imágenes y las animaciones de `assets/exercises/`, pidiendo cada archivo a la red con `cache: "reload"`; si uno falla, la instalación falla y sigue la versión anterior. Responde solo desde la caché de su versión (HTML incluido), así que todos los archivos de una carga pertenecen a la misma versión. Al activarse borra solo cachés `sterk-*` anteriores. Sin conexión, una navegación abre `index.html` guardado; un recurso ausente devuelve error. Safari pide los vídeos por rangos y no reproduce uno que reciba entero, así que una petición con `Range` se responde desde la caché con el trozo pedido (206). Desde 1.17.0 las ilustraciones ocupan 22,6 MB y cada versión nueva las descarga otra vez, aunque no cambien (PWA-03). `npm test` comprueba que `CACHE_NAME` coincide con `package.json` y `APP_VERSION` y que el precaché lista exactamente los archivos de `src/`, `icons/` y `assets/exercises/`.
 
 ## Limitaciones verificadas y pendientes
 

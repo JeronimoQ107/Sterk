@@ -111,7 +111,7 @@ test('the catalog keeps image slots for illustrated and pending exercises', () =
 
 test('VIS-01: the exercise screen offers the technique animation closed, only where one exists', () => {
   const { run, app } = setup();
-  run('state.builderSelection = ["barbell-squat", "pec-deck"]; startSession();');
+  run('state.builderSelection = ["barbell-squat", "calf-raise"]; startSession();');
   assert.match(app.innerHTML, /<details class="ex-technique" ><summary>Ver técnica/);
   assert.match(app.innerHTML, /data-technique="barbell-squat"/);
   run('state.techniqueOpen = true; render();');
@@ -124,7 +124,7 @@ test('VIS-01: the exercise screen offers the technique animation closed, only wh
 
 test('VIS-01: the bench press shows its catalog image and its technique animation', () => {
   const { run, app } = setup();
-  run('state.builderSelection = ["pec-deck", "bench-press"]; startSession();');
+  run('state.builderSelection = ["calf-raise", "bench-press"]; startSession();');
   assert.doesNotMatch(app.innerHTML, /ex-technique/);
   run('state.exerciseIndex = 1; render();');
   assert.match(app.innerHTML, /data-technique="bench-press"/);
