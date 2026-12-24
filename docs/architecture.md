@@ -1,6 +1,6 @@
 # Arquitectura de Sterk
 
-> Implementación revisada: **1.15.0, 2026-12-23**. Producto y decisiones: [project-context.md](project-context.md). Pendientes: [roadmap.md](roadmap.md). Flujo de desarrollo: [development-workflow.md](development-workflow.md).
+> Implementación revisada: **1.16.0, 2026-12-23**. Producto y decisiones: [project-context.md](project-context.md). Pendientes: [roadmap.md](roadmap.md). Flujo de desarrollo: [development-workflow.md](development-workflow.md).
 
 ## Implementación actual
 
@@ -15,7 +15,7 @@ La aplicación utiliza HTML/CSS y módulos ES de JavaScript, sin framework ni de
 |---|---|
 | `index.html`, `manifest.json`, `icons/` | Entrada, metadatos e instalación PWA. |
 | `src/app.js` | Estado de UI, navegación, constructor, sesión, historial e interacciones. |
-| `src/dashboard.js` | Vistas de Inicio, Ajustes y Progreso, gráfica SVG y tabla. |
+| `src/dashboard.js` | Vistas de Inicio (con la semana en curso, `weekStrip`), Ajustes y Progreso, gráfica SVG y tabla. |
 | `src/data.js` | 60 ejercicios, grupos, categorías, alias, imágenes y compatibilidad con rutinas antiguas. |
 | `src/storage.js` | Persistencia, normalización, migración, catálogo personalizado y respaldos. |
 | `src/snapshots.js` | Copias automáticas de los datos en IndexedDB y su restauración (DATA-03). |
@@ -25,7 +25,7 @@ La aplicación utiliza HTML/CSS y módulos ES de JavaScript, sin framework ni de
 | `src/weight-control.js`, `src/reps-control.js` | Ajuste por arrastre, rueda y teclado, conservando el control durante el gesto. |
 | `src/weight-picker.js`, `src/reps-picker.js` | Diálogos de entrada manual con validación. |
 | `src/format.js` | Escape de HTML y formato de números y fechas (`es-CO`, separador de miles), compartido por todas las vistas (TECH-03). |
-| `src/icons.js`, `src/styles.css` | Iconos SVG (Phosphor, con trazo y relleno) y presentación mobile-first: escala tipográfica, componentes `ui-*` y animaciones en CSS. |
+| `src/icons.js`, `src/styles.css` | Iconos SVG (Phosphor; las pestañas con trazo y relleno, el resto con un solo dibujo) y presentación mobile-first: escala tipográfica, componentes `ui-*` y animaciones en CSS. |
 | `src/motion.js` | Actualización de la pantalla sin reconstruirla (`paint`), cambios de vista animados (`transition`) y animaciones puntuales (UI-03). |
 | `src/sheet.js` | Hojas inferiores, confirmaciones y avisos propios en lugar de `confirm()` y `alert()` (UX-04). |
 | `src/progress-chart.js` | Recorrido táctil de la gráfica de Progreso y transformación de la línea. |
@@ -113,6 +113,7 @@ La gráfica alterna rendimiento, volumen o repeticiones; compara las dos última
 
 ## Asistente (IA-01, desde 1.14.0; IA-02, desde 1.15.0)
 
+- **Dónde se abre (UI-05).** Es una pestaña si está activado. Desde `exercise`, `complete` o `routine` (`ASSISTANT_BACK` en `app.js`) es una pantalla con volver; `state.assistantFrom` guarda el origen. `screen()` sin argumentos dibuja la pestaña y con ellos, la pantalla.
 - **Qué viaja.** Cada pregunta envía el resumen de `trainingSummary`, las ocho últimas preguntas con respuesta y la nueva. No se envía nada antes de preguntar. El servidor no guarda ni registra el contenido.
 - **Entrenamiento en curso.** Cambia con cada serie, así que no va en el resumen: `liveText` lo envía aparte (`now`), junto a la última pregunta, para no perder la caché del resto.
 - **Propuestas (IA-02).** El modelo tiene tres herramientas, definidas en `server/src/tools.js`: `proponer_plan`, `ajustar_entrenamiento` y `guardar_perfil`, como mucho una por respuesta. No se ejecutan en el servidor ni hay una segunda llamada: la app recibe los datos, los comprueba y los muestra en una tarjeta. Una propuesta cortada o que no se entiende se descarta con un aviso.

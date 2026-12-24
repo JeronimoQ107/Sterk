@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inPeriod, overview, exerciseSeries, availableSides, estimatedOneRepMax, personalRecords, muscleGroupSets } from '../src/progress.js';
-import { progressDashboard, homeDashboard, sessionSummary, chartScale } from '../src/dashboard.js';
+import { progressDashboard, homeDashboard, weekStrip, sessionSummary, chartScale } from '../src/dashboard.js';
 const part = (weight, reps, completed = true) => ({ weight, reps, completed });
 const session = (id, date, sets) => ({ id, startedAt: date, entries: [{ exerciseId: 'curl', exercise: 'Curl', sets }] });
 test('best performance keeps weight and reps from the same completed set; observations are chronological', () => {
@@ -70,6 +70,17 @@ test('UI-02: session totals use correct plurals and thousands separators everywh
   assert.match(html, /1 ejercicio · 3 series · 16\.542,5 lb/);
   assert.doesNotMatch(html, /[A-ZÁÉÍÓÚ]{4,} /, 'sin etiquetas en mayúsculas');
   assert.match(homeDashboard([]), /Todavía no hay entrenamientos/);
+});
+
+test('UI-05: la semana va de lunes a domingo, marca los días entrenados y no cuenta los de otras semanas', () => {
+  const session = (id, startedAt, setCount) => ({ id, label: 'Push', startedAt, setCount, entries: [] });
+  const sessions = [session('hoy', '2026-11-08T09:00:00', 12), session('lunes', '2026-11-02T23:30:00', 3), session('antes', '2026-11-01T18:00:00', 9)];
+  const html = weekStrip(sessions, new Date('2026-11-08T21:00:00')); // domingo
+  assert.deepEqual([...html.matchAll(/<strong class="num">(\d+)</g)].map((match) => match[1]), ['2', '3', '4', '5', '6', '7', '8']);
+  assert.deepEqual([...html.matchAll(/data-history-session="(\w+)"/g)].map((match) => match[1]), ['lunes', 'hoy']);
+  assert.match(html, /2 entrenamientos · 15 series/);
+  assert.doesNotMatch(html, /class="later"/);
+  assert.match(weekStrip([], new Date('2026-11-04T10:00:00')), /Sin entrenamientos.*class="today".*class="later"/s);
 });
 test('UI-01: the chart axis follows the data range and the estimated performance is shown in whole pounds', () => {
   assert.deepEqual(chartScale([258.33, 263.08]), { min: 258, max: 264, steps: 3 });

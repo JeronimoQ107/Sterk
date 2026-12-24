@@ -128,7 +128,7 @@ export function roll(element, text, direction = 0) {
 
 /* ---------- Cambios de pantalla ---------- */
 
-const TABS = ["home", "history", "progress", "settings"];
+const TABS = ["home", "history", "assistant", "progress", "settings"];
 export function transitionKind(from, to) {
   if (!from || from === to) return "";
   if (TABS.includes(from) && TABS.includes(to)) return TABS.indexOf(to) > TABS.indexOf(from) ? "tab-next" : "tab-previous";

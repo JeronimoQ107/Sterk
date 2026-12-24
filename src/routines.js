@@ -79,7 +79,6 @@ export function resolveDays(days, create) {
 
 export const repsText = ({ repsMin, repsMax }) => (repsMin === repsMax ? `${repsMax}` : `${repsMin}–${repsMax}`);
 export const targetText = (item) => [`${item.sets} × ${repsText(item)}`, item.weight ? `${formatNumber(item.weight)} lb` : ""].filter(Boolean).join(" · ");
-export const exerciseNames = (exercises, shown = 3) => exercises.slice(0, shown).map((item) => item.exercise).join(" · ") + (exercises.length > shown ? ` · +${exercises.length - shown}` : "");
 
 /* ---------- Rutinas guardadas ---------- */
 

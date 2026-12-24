@@ -1,7 +1,7 @@
 // UX-01 e IA-02: rutinas guardadas en Inicio, al crear un entrenamiento y en su propia pantalla. Las reglas están en routines.js.
 import { escapeHtml, formatNumber } from "./format.js";
 import { icon } from "./icons.js";
-import { currentRoutine, exerciseDraft, exerciseNames, lastDone, nextDay, resolveDays, targetText, timeOf } from "./routines.js";
+import { currentRoutine, exerciseDraft, lastDone, nextDay, resolveDays, targetText, timeOf } from "./routines.js";
 import { parts } from "./sets.js";
 import { openSheet } from "./sheet.js";
 
@@ -59,11 +59,18 @@ export function createRoutines({ storage, state, render, showToast, getSessions,
   const row = (routine) => `<button class="ui-row" data-routine="${escapeHtml(routine.id)}"><span class="ui-row-main"><strong>${escapeHtml(routine.name)}</strong><small>${plural(routine.days.length, "día", "días")} · ${escapeHtml(routine.days.map((day) => day.name).join(", "))}</small></span>${chevron()}</button>`;
 
   // Peso con el que empezaría hoy cada ejercicio: el de la rutina o, si ya se usó, el último.
+  function today(item) {
+    const draft = draftOf(item), known = item.weight || lastEntry(item.exerciseId, item.exercise);
+    return { target: targetText({ ...item, weight: null }), weight: known ? `${formatNumber(parts(draft.sets[0])[0].weight)} lb` : "", raise: draft.target.raise ? ` · sube ${formatNumber(draft.target.raise)} lb` : "" };
+  }
+  // UI-05: en Inicio, el día que toca muestra sus ejercicios con lo que hay que hacer, no solo los tres primeros nombres.
+  function planList(items) {
+    const shown = items.length > 7 ? items.slice(0, 6) : items;
+    return `<span class="plan-list">${shown.map((item) => { const { target, weight } = today(item); return `<span><span>${escapeHtml(item.exercise)}</span><span class="num">${escapeHtml([target, weight].filter(Boolean).join(" · "))}</span></span>`; }).join("")}${items.length > shown.length ? `<span>y ${items.length - shown.length} más</span>` : ""}</span>`;
+  }
   function exerciseRow(item, day, index) {
-    const draft = draftOf(item), weight = parts(draft.sets[0])[0].weight;
-    const known = item.weight || lastEntry(item.exerciseId, item.exercise);
-    const raise = draft.target.raise ? ` · sube ${formatNumber(draft.target.raise)} lb` : "";
-    return `<button class="ui-row" data-action="routine-exercise" data-day="${day}" data-position="${index}"><span class="ui-row-main"><strong>${escapeHtml(item.exercise)}</strong><small>${escapeHtml(targetText({ ...item, weight: known ? weight : null }) + raise)}</small></span>${chevron()}</button>`;
+    const { target, weight, raise } = today(item);
+    return `<button class="ui-row" data-action="routine-exercise" data-day="${day}" data-position="${index}"><span class="ui-row-main"><strong>${escapeHtml(item.exercise)}</strong><small>${escapeHtml(target + raise)}</small></span>${weight ? `<span class="ui-value num">${weight}</span>` : ""}${chevron()}</button>`;
   }
 
   function screen() {
@@ -72,12 +79,12 @@ export function createRoutines({ storage, state, render, showToast, getSessions,
     const sessions = getSessions(), next = nextDay(routine, sessions);
     const day = (item, index) => {
       const done = lastDone(routine, index, sessions);
-      const start = !item.exercises.length ? "" : index === next
-        ? `<button class="ui-button" data-action="routine-start" data-day="${index}">Empezar ${escapeHtml(item.name)}</button>`
-        : `<button class="ui-button-plain" data-action="routine-start" data-day="${index}">Empezar ${escapeHtml(item.name)}</button>`;
-      return `<section data-key="day-${index}"><h2 class="ui-group-header"><span>Día ${index + 1} · ${escapeHtml(item.name)}</span><span>${index === next ? "Te toca" : done ? `Hecho ${ago(done)}` : ""}</span></h2><div class="ui-group">${item.exercises.map((exercise, position) => exerciseRow(exercise, index, position)).join("") || `<p class="ui-row ui-muted">Sin ejercicios</p>`}</div>${start}</section>`;
+      const canStart = item.exercises.length > 0;
+      const start = canStart && index === next ? `<button class="ui-button" data-action="routine-start" data-day="${index}">Empezar ${escapeHtml(item.name)}</button>` : "";
+      const startRow = canStart && index !== next ? `<button class="ui-row ui-row-link" data-action="routine-start" data-day="${index}"><span class="ui-row-icon">${icon("technique")}</span><span class="ui-row-main">Empezar ${escapeHtml(item.name)}</span></button>` : "";
+      return `<section data-key="day-${index}"><h2 class="ui-group-header"><span>Día ${index + 1} · ${escapeHtml(item.name)}</span><span>${index === next ? "Te toca" : done ? `Hecho ${ago(done)}` : ""}</span></h2><div class="ui-group">${item.exercises.map((exercise, position) => exerciseRow(exercise, index, position)).join("") || `<p class="ui-row ui-muted">Sin ejercicios</p>`}${startRow}</div>${start}</section>`;
     };
-    return `<section class="screen ui-screen routine-screen"><nav class="ui-nav"><button class="ui-back" data-view="${state.routineFrom || "home"}">${icon("left")}<span>${BACK[state.routineFrom] || BACK.home}</span></button></nav><header class="ui-title"><h1>${escapeHtml(routine.name)}</h1><p>Toca un ejercicio para cambiar sus series, repeticiones o peso.</p></header>${routine.days.map(day).join("")}<div class="ui-group ui-group-end">${canAsk() ? `<button class="ui-row ui-row-link" data-action="routine-ask"><span class="ui-row-icon">${icon("chat")}</span><span class="ui-row-main">Cambiar con el asistente</span></button>` : ""}<button class="ui-row ui-row-link" data-action="routine-rename"><span class="ui-row-icon">${icon("edit")}</span><span class="ui-row-main">Cambiar el nombre</span></button><button class="ui-row ui-row-danger" data-action="routine-delete"><span class="ui-row-icon">${icon("trash")}</span><span class="ui-row-main">Eliminar rutina</span></button></div></section>`;
+    return `<section class="screen ui-screen routine-screen"><nav class="ui-nav"><button class="ui-back" data-view="${state.routineFrom || "home"}">${icon("left")}<span>${BACK[state.routineFrom] || BACK.home}</span></button></nav><header class="ui-title"><h1>${escapeHtml(routine.name)}</h1><p>Toca un ejercicio para cambiar su objetivo.</p></header>${routine.days.map(day).join("")}<div class="ui-group ui-group-end">${canAsk() ? `<button class="ui-row ui-row-link" data-action="routine-ask"><span class="ui-row-icon">${icon("chat", true)}</span><span class="ui-row-main">Cambiar con el asistente</span></button>` : ""}<button class="ui-row ui-row-link" data-action="routine-rename"><span class="ui-row-icon">${icon("edit")}</span><span class="ui-row-main">Cambiar el nombre</span></button><button class="ui-row ui-row-danger" data-action="routine-delete"><span class="ui-row-icon">${icon("trash")}</span><span class="ui-row-main">Eliminar rutina</span></button></div></section>`;
   }
 
   // Edita un ejercicio de la rutina. Un peso nuevo vale a partir de ahora; si no cambia, siguen mandando los últimos registros.
@@ -125,7 +132,7 @@ export function createRoutines({ storage, state, render, showToast, getSessions,
       if (!routine) return "";
       const index = nextDay(routine, sessions), day = routine.days[index];
       if (!day.exercises.length) return "";
-      return `<h2 class="ui-group-header"><span>Te toca</span><span>${escapeHtml(routine.name)}</span></h2><div class="ui-group"><button class="ui-row" data-routine="${escapeHtml(routine.id)}"><span class="ui-row-main"><strong>${escapeHtml(day.name)}</strong><small>${escapeHtml(exerciseNames(day.exercises))}</small></span>${chevron()}</button></div><button class="ui-button" data-action="routine-start" data-routine-id="${escapeHtml(routine.id)}" data-day="${index}">Empezar ${escapeHtml(day.name)}</button><button class="ui-button-plain" data-action="new-session">Elegir otros ejercicios</button>`;
+      return `<h2 class="ui-group-header"><span>Te toca</span><span>${escapeHtml(routine.name)}</span></h2><div class="ui-group"><button class="ui-row" data-routine="${escapeHtml(routine.id)}"><span class="ui-row-main"><strong>${escapeHtml(day.name)}</strong>${planList(day.exercises)}</span>${chevron()}</button></div><button class="ui-button" data-action="routine-start" data-routine-id="${escapeHtml(routine.id)}" data-day="${index}">Empezar ${escapeHtml(day.name)}</button><button class="ui-button-plain" data-action="new-session">Elegir otros ejercicios</button>`;
     },
     builder() {
       const routines = storage.getRoutines();

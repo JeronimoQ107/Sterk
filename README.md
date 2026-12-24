@@ -1,6 +1,6 @@
 # Sterk
 
-PWA personal para registrar entrenamientos desde un iPhone con pocos toques. Versión actual: **1.15.0**. HTML, CSS y JavaScript vanilla, con datos locales en el navegador.
+PWA personal para registrar entrenamientos desde un iPhone con pocos toques. Versión actual: **1.16.0**. HTML, CSS y JavaScript vanilla, con datos locales en el navegador.
 
 ## Ejecutar y comprobar
 
@@ -15,12 +15,12 @@ Abre `http://127.0.0.1:8083`. Las pruebas usan almacenamiento y entorno simulado
 
 ## Funciones actuales
 
-- Inicio con acceso al último entrenamiento y resumen reciente.
+- Inicio con la semana en curso, lo que toca entrenar y los últimos entrenamientos.
 - Catálogo de 60 ejercicios, grupos desplegables y búsqueda por nombres y alias en español e inglés.
 - Selección y orden libre; añadir, crear, quitar o reordenar ejercicios durante una sesión.
 - Registro por serie con peso, repeticiones y marcado de completado. No hay selector de modo de registro en Ajustes.
 - Registro opcional por lado, con valores y marcado independientes para izquierda/derecha.
-- Controles táctiles de peso y repeticiones, entrada manual y referencia al entrenamiento anterior.
+- Controles táctiles de peso y repeticiones, entrada manual, referencia al entrenamiento anterior y las últimas cuatro veces de cada ejercicio.
 - Navegación entre ejercicios, omisión y recuperación de una sesión activa.
 - Duración automática y finalización explícita del entrenamiento. Registrar el último ejercicio deja abierta la sesión.
 - Historial por entrenamiento, detalle de series y edición de fecha durante el registro o desde el historial.

@@ -368,23 +368,26 @@ export function createAssistant({ app, storage, state, render, showToast, getSes
     },
     // Tras «Borrar todos los datos», la conversación en memoria tampoco se conserva.
     reset: clear,
-    screen(backView, backLabel) {
-      const nav = `<nav class="ui-nav chat-nav"><button class="ui-back" data-view="${backView}">${icon("left")}<span>${escapeHtml(backLabel)}</span></button>${turns.length ? `<button class="ui-back chat-new" data-action="assistant-new" aria-label="Nueva conversación">Nueva</button>` : ""}</nav>`;
+    // UI-05: sin argumentos es una pestaña y la barra sigue visible bajo el campo; con ellos, una pantalla con volver.
+    screen(backView = "", backLabel = "") {
+      const fresh = turns.length ? `<button class="ui-back chat-new" data-action="assistant-new" aria-label="Nueva conversación">Nueva</button>` : "";
+      const nav = backView ? `<nav class="ui-nav chat-nav"><button class="ui-back" data-view="${backView}">${icon("left")}<span>${escapeHtml(backLabel)}</span></button>${fresh}</nav>`
+        : turns.length ? `<header class="ui-nav chat-nav"><h1>Asistente</h1>${fresh}</header>` : "";
       const shared = turns.length && context();
-      const content = turns.length ? `<h1 class="visually-hidden">Asistente</h1>${turns.map((turn, index) => turnHtml(turn, index === turns.length - 1, { ...shared, canUndo: undoable(turn) })).join("")}` : emptyHtml(suggestedQuestions(getSessions(), { active: storage.getActiveSession(), routines: storage.getRoutines() }), profile(), storage.getAssistantHistory());
+      const content = turns.length ? `${backView ? `<h1 class="visually-hidden">Asistente</h1>` : ""}${turns.map((turn, index) => turnHtml(turn, index === turns.length - 1, { ...shared, canUndo: undoable(turn) })).join("")}` : emptyHtml(suggestedQuestions(getSessions(), { active: storage.getActiveSession(), routines: storage.getRoutines() }), profile(), storage.getAssistantHistory());
       const button = running
         ? `<button class="chat-send" type="button" data-key="stop" data-action="assistant-stop" aria-label="Detener la respuesta">${icon("stop")}</button>`
         : `<button class="chat-send" type="submit" data-key="send" aria-label="Enviar pregunta">${icon("send")}</button>`;
-      return `<section class="screen ui-screen chat-screen">${nav}${content}</section><form id="assistant-form" class="ui-dock chat-composer"><label class="visually-hidden" for="assistant-question">Pregunta para el asistente</label><textarea id="assistant-question" name="question" rows="1" maxlength="${MAX_QUESTION}" placeholder="Pregunta algo" enterkeyhint="send" autocomplete="off" data-keep>${escapeHtml(typed)}</textarea>${button}</form>`;
+      return `<section class="screen ui-screen chat-screen${backView ? "" : " chat-tab"}">${nav}${content}</section><form id="assistant-form" class="ui-dock chat-composer"><label class="visually-hidden" for="assistant-question">Pregunta para el asistente</label><textarea id="assistant-question" name="question" rows="1" maxlength="${MAX_QUESTION}" placeholder="Pregunta algo" enterkeyhint="send" autocomplete="off" data-keep>${escapeHtml(typed)}</textarea>${button}</form>`;
     },
     settings() {
       if (!url) return "";
       const footer = `<p class="ui-group-footer">Responde con Claude a preguntas sobre tus entrenamientos y prepara rutinas. Solo cuando preguntas, envía un resumen de ellos por internet.</p>`;
-      if (!active()) return `<h2 class="ui-group-header">Asistente</h2><div class="ui-group"><button class="ui-row" data-action="assistant-code"><span class="ui-row-icon">${icon("chat")}</span><span class="ui-row-main"><strong>Activar asistente</strong><small>Necesita un código de acceso</small></span>${chevron()}</button></div>${footer}`;
+      if (!active()) return `<h2 class="ui-group-header">Asistente</h2><div class="ui-group"><button class="ui-row" data-action="assistant-code"><span class="ui-row-icon">${icon("chat", true)}</span><span class="ui-row-main"><strong>Activar asistente</strong><small>Necesita un código de acceso</small></span>${chevron()}</button></div>${footer}`;
       const { questions, usd } = storage.getAssistantUsage(month());
       const spent = usd > 0 && usd < 0.01 ? "menos de 0,01 USD" : `unos ${formatTotal(usd)} USD`;
       const forget = turns.length || storage.getAssistantHistory().length ? `<button class="ui-row ui-row-danger" data-action="assistant-forget"><span class="ui-row-icon">${icon("trash")}</span><span class="ui-row-main">Borrar conversaciones</span></button>` : "";
-      return `<h2 class="ui-group-header">Asistente</h2><div class="ui-group">${profileRow(profile())}<div class="ui-row"><span class="ui-row-icon">${icon("chart")}</span><span class="ui-row-main"><strong>Este mes</strong><small>${questions ? `${formatTotal(questions)} ${questions === 1 ? "pregunta" : "preguntas"} · ${spent}` : "Sin preguntas todavía"}</small></span></div><button class="ui-row" data-action="assistant-code"><span class="ui-row-icon">${icon("key")}</span><span class="ui-row-main"><strong>Cambiar código de acceso</strong></span>${chevron()}</button>${forget}<button class="ui-row ui-row-danger" data-action="assistant-off"><span class="ui-row-icon">${icon("close")}</span><span class="ui-row-main">Desactivar asistente</span></button></div><p class="ui-group-footer">Responde con Claude y solo envía un resumen de tus entrenamientos cuando preguntas. El gasto es una estimación de este dispositivo; el real está en la consola de Claude.</p>`;
+      return `<h2 class="ui-group-header">Asistente</h2><div class="ui-group">${profileRow(profile())}<div class="ui-row"><span class="ui-row-icon">${icon("usage")}</span><span class="ui-row-main"><strong>Este mes</strong><small>${questions ? `${formatTotal(questions)} ${questions === 1 ? "pregunta" : "preguntas"} · ${spent}` : "Sin preguntas todavía"}</small></span></div><button class="ui-row" data-action="assistant-code"><span class="ui-row-icon">${icon("key")}</span><span class="ui-row-main"><strong>Cambiar código de acceso</strong></span>${chevron()}</button>${forget}<button class="ui-row ui-row-danger" data-action="assistant-off"><span class="ui-row-icon">${icon("off")}</span><span class="ui-row-main">Desactivar asistente</span></button></div><p class="ui-group-footer">Responde con Claude y solo envía un resumen de tus entrenamientos cuando preguntas. El gasto es una estimación de este dispositivo; el real está en la consola de Claude.</p>`;
     },
   };
 }

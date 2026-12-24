@@ -42,14 +42,34 @@ function homeInsight(sessions) {
   return null;
 }
 
-// Inicio: la mejora más reciente (si la hay) y el último entrenamiento. El botón de empezar lo pone app.js.
-export function homeDashboard(sessions) {
+// UI-05: la semana en curso, de lunes a domingo. Un día entrenado es un círculo lleno con el número recortado y abre su entrenamiento.
+export function weekStrip(sessions, now = new Date()) {
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getDay() + 6) % 7);
+  const letter = new Intl.DateTimeFormat('es-CO', { weekday: 'narrow' }), full = new Intl.DateTimeFormat('es-CO', { weekday: 'long', day: 'numeric' });
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + index);
+    return { day, today: day.toDateString() === now.toDateString(), sessions: sessions.filter((session) => new Date(session.startedAt).toDateString() === day.toDateString()) };
+  });
+  const cell = ({ day, today, sessions: [session] }) => {
+    const content = `<small aria-hidden="true">${letter.format(day).toLocaleUpperCase('es-CO')}</small><strong class="num">${day.getDate()}</strong>`;
+    return session
+      ? `<button class="done" data-history-session="${escape(session.id)}" aria-label="${escape(`${full.format(day)}, ${session.label}`)}">${content}</button>`
+      : `<div class="${today ? 'today' : day > now ? 'later' : ''}">${content}</div>`;
+  };
+  const trained = days.flatMap((item) => item.sessions);
+  const total = trained.length ? `${plural(trained.length, 'entrenamiento', 'entrenamientos')} · ${plural(trained.reduce((sum, session) => sum + session.setCount, 0), 'serie', 'series')}` : 'Sin entrenamientos';
+  return `<h2 class="ui-group-header"><span>Esta semana</span><span>${total}</span></h2><div class="ui-group week">${days.map(cell).join('')}</div>`;
+}
+
+// Inicio: la semana, lo que toca empezar (`start`, de app.js), la mejora más reciente (si la hay) y los últimos entrenamientos.
+export function homeDashboard(sessions, start = '', recent = 1) {
   const last = sessions[0];
-  if (!last) return `<p class="ui-empty">Todavía no hay entrenamientos guardados. Cuando termines el primero, aparecerá aquí.</p>`;
+  if (!last) return `${weekStrip(sessions)}${start}<div class="ui-group ui-group-gap"><button class="ui-row" data-action="import"><span class="ui-row-icon">${icon('import')}</span><span class="ui-row-main"><strong>Restaurar una copia</strong><small>Si ya usabas Sterk en otro dispositivo</small></span>${chevron()}</button></div><div class="ui-blank">${icon('barbell')}<p>Todavía no hay entrenamientos guardados. Cuando termines el primero, aparecerá aquí.</p></div>`;
   const insight = homeInsight(sessions);
   const insightGroup = insight ? `<h2 class="ui-group-header">Desde la vez anterior</h2><div class="ui-group"><button class="ui-row" data-view="progress"><span class="ui-row-main"><strong>${escape(insight.title)}</strong><small>${escape(insight.detail)}</small></span><span class="ui-value ui-accent num">${escape(insight.value)}</span>${chevron()}</button></div>` : '';
-  const exercises = last.entries.slice(0, 3).map((entry) => entry.exercise).join(' · ') + (last.entries.length > 3 ? ` · +${last.entries.length - 3}` : '');
-  return `${insightGroup}<h2 class="ui-group-header">Último entrenamiento</h2><div class="ui-group"><button class="ui-row" data-history-session="${escape(last.id)}"><span class="ui-row-main"><span class="ui-row-top"><strong>${escape(last.label)}</strong><span class="ui-muted">${date(last.startedAt)}</span></span><small>${escape(exercises)}</small><small>${sessionSummary(last)}</small></span>${chevron()}</button><button class="ui-row ui-row-link" data-view="history">Ver todo el historial</button></div>`;
+  const exercises = ({ entries }) => entries.slice(0, 3).map((entry) => entry.exercise).join(' · ') + (entries.length > 3 ? ` · +${entries.length - 3}` : '');
+  const rows = sessions.slice(0, recent).map((session) => `<button class="ui-row" data-history-session="${escape(session.id)}"><span class="ui-row-main"><span class="ui-row-top"><strong>${escape(session.label)}</strong><span class="ui-muted">${date(session.startedAt)}</span></span><small>${escape(exercises(session))}</small><small>${sessionSummary(session)}</small></span>${chevron()}</button>`);
+  return `${weekStrip(sessions)}${start}${insightGroup}<h2 class="ui-group-header">${rows.length > 1 ? 'Últimos entrenamientos' : 'Último entrenamiento'}</h2><div class="ui-group">${rows.join('')}<button class="ui-row ui-row-link" data-view="history">Ver todo el historial</button></div>`;
 }
 
 const metricDefinitions = {
@@ -128,8 +148,8 @@ export function progressDashboard(sessions, state) {
     : `<div class="chart-heading"><div><span class="chart-label" data-chart-label>${metric.shortLabel}</span><strong class="chart-hero num"><span data-chart-value data-roll>${metric.format(latest[metric.field])}</span> <small>${metric.unit}</small></strong><span class="chart-detail" data-chart-detail>${pointDetail(latest, state.progressMetric)}</span></div><div class="chart-change"><strong class="num" data-chart-change>${pointChange(points, points.length - 1, metric.field)}</strong><small>frente al anterior</small></div></div>${points.length > 1 ? chart(points, state.progressMetric) : '<p class="quiet-empty">La gráfica aparecerá con el próximo registro.</p>'}${segmented('Métrica de la gráfica', 'data-progress-metric', Object.entries(metricDefinitions).map(([id, item]) => [id, item.label]), state.progressMetric)}`;
   const exercise = options.length
     ? `<section class="ui-group progress-detail" data-chart><button class="ui-row progress-picker-trigger" data-action="progress-picker" aria-label="Ejercicio: ${escape(name)}. Cambiar"><strong>${escape(name)}</strong>${icon('updown')}</button><div class="ui-pad">${sideChoice}${graph}</div></section>`
-    : '<section class="quiet-empty"><strong>Tu progreso empieza con una sesión</strong><p>Completa un entrenamiento para ver tus resultados.</p><button class="ui-link" data-action="new-session">Crear entrenamiento</button></section>';
-  return `<header class="ui-title ui-title-row"><h1>Progreso</h1><button class="info-button" data-action="progress-info" aria-label="Cómo se calcula el progreso">${icon('info')}</button></header>${segmented('Periodo de análisis', 'data-period', [['30', '30 días'], ['90', '90 días'], ['all', 'Todo']], state.progressPeriod || '90')}${exercise}${metrics(overview(filtered))}${groupSummary}${recordRows}${table}`;
+    : `<section class="ui-blank">${icon('chart', true)}<p>Tu progreso empieza con una sesión. Termina un entrenamiento para ver tus resultados.</p><button class="ui-pill" data-action="new-session">Crear entrenamiento</button></section>`;
+  return `<header class="ui-title ui-title-row"><h1>Progreso</h1><button class="info-button" data-action="progress-info" aria-label="Cómo se calcula el progreso">${icon('info')}</button></header>${options.length ? segmented('Periodo de análisis', 'data-period', [['30', '30 días'], ['90', '90 días'], ['all', 'Todo']], state.progressPeriod || '90') : ''}${exercise}${options.length ? metrics(overview(filtered)) : ''}${groupSummary}${recordRows}${table}`;
 }
 
 // DATA-03: snapshots es null mientras se cargan, 'unavailable' si IndexedDB falla, o la lista de copias.
@@ -145,20 +165,18 @@ function snapshotSection(snapshots) {
   return `<h2 class="ui-group-header">Copias automáticas</h2><div class="ui-group">${rows}</div><p class="ui-group-footer">Al actualizarse, Sterk guarda tus datos en este dispositivo y conserva las tres últimas copias. No sustituyen exportar: se pierden si borras la app.</p>`;
 }
 
-export function settingsDashboard(sessions, customCount, snapshots = null, assistant = '') {
+export function settingsDashboard(sessions, customCount, snapshots = null, assistant = '', routineCount = 0) {
   return `<header class="ui-title"><h1>Ajustes</h1></header>
     <h2 class="ui-group-header">Tus datos</h2>
-    <div class="ui-group"><div class="ui-row"><span>Entrenamientos</span><span class="ui-value num">${number(sessions.length)}</span></div><div class="ui-row"><span>Ejercicios propios</span><span class="ui-value num">${number(customCount)}</span></div></div>
+    ${metricsRow([[number(sessions.length), 'Entrenamientos'], [number(routineCount), 'Rutinas'], [number(customCount), 'Ejercicios propios']])}
     <p class="ui-group-footer">Se guardan solo en este dispositivo. Exporta una copia para conservarlos fuera de él.</p>
     <div class="ui-group ui-group-gap"><button class="ui-row" data-action="export"><span class="ui-row-icon">${icon('export')}</span><span class="ui-row-main"><strong>Exportar copia</strong><small>Guarda un archivo con todos tus datos</small></span>${chevron()}</button><button class="ui-row" data-action="import"><span class="ui-row-icon">${icon('import')}</span><span class="ui-row-main"><strong>Restaurar copia</strong><small>Reemplaza tus datos por los del archivo</small></span>${chevron()}</button></div>
     ${snapshotSection(snapshots)}
     ${assistant}
-    <h2 class="ui-group-header">Ilustraciones</h2>
-    <p class="ui-group-footer">La anatomía de las ilustraciones se basa en BodyParts3D (The Database Center for Life Science, CC BY-SA 2.1 Japón) y Z-Anatomy (CC BY-SA 4.0). Las ilustraciones de Sterk se comparten con la licencia CC BY-SA 4.0.</p>
-    <h2 class="ui-group-header">Fuente e iconos</h2>
-    <p class="ui-group-footer">Archivo, con licencia SIL Open Font License. Phosphor Icons, con licencia MIT.</p>
     <h2 class="ui-group-header">Borrar datos</h2>
     <div class="ui-group"><button class="ui-row ui-row-danger" data-action="clear-data"><span class="ui-row-icon">${icon('trash')}</span><span class="ui-row-main">Borrar todos los datos</span></button></div>
     <p class="ui-group-footer">Elimina historial, entrenamiento en curso, rutinas, ejercicios propios y preferencias de este dispositivo. Las copias automáticas se conservan.</p>
+    <h2 class="ui-group-header">Créditos</h2>
+    <p class="ui-group-footer">La anatomía de las ilustraciones se basa en BodyParts3D (The Database Center for Life Science, CC BY-SA 2.1 Japón) y Z-Anatomy (CC BY-SA 4.0). Las ilustraciones de Sterk se comparten con la licencia CC BY-SA 4.0. Fuente Archivo, con licencia SIL Open Font License. Iconos de Phosphor, con licencia MIT.</p>
     <p class="version">Sterk · Versión ${APP_VERSION}</p>`;
 }

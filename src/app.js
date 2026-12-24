@@ -14,7 +14,7 @@ import { icon, checkMark } from "./icons.js";
 import { paint, transition, transitionKind, afterPause, sweep, slideIn, fadeIn, reorder, roll, bindFolds, playSummary } from "./motion.js";
 import { showSheet, ask, notice } from "./sheet.js";
 import { bindChart, chartState, morphChart } from "./progress-chart.js";
-import { escapeHtml, formatNumber, formatTotal } from "./format.js";
+import { escapeHtml, formatDayMonth, formatNumber, formatTotal } from "./format.js";
 import { createAssistant } from "./assistant.js";
 import { createRoutines } from "./routine-view.js";
 import { repsText } from "./routines.js";
@@ -279,11 +279,15 @@ function storageWarning() {
 
 // Pantallas desde las que se abre el asistente sin ser pestañas, con el texto de su botón de volver.
 const ASSISTANT_BACK = { exercise: "Entrenamiento", complete: "Resumen", routine: "Rutina" };
-const TABS = [["home", "Inicio", "home"], ["history", "Historial", "history"], ["progress", "Progreso", "chart"], ["settings", "Ajustes", "settings"]];
+const TABS = [["home", "Inicio", "home"], ["history", "Historial", "history"], ["assistant", "Asistente", "chat"], ["progress", "Progreso", "chart"], ["settings", "Ajustes", "settings"]];
+// UI-05: el asistente es una pestaña más si está activado. Abierto desde un entrenamiento, su resumen o una rutina, sigue siendo una pantalla con volver.
+const assistantPushed = () => Object.hasOwn(ASSISTANT_BACK, state.assistantFrom);
+const hasTabs = () => (state.view === "assistant" ? !assistantPushed() : !["exercise", "complete", "builder", "routine"].includes(state.view));
 function renderShell(content, active = "") {
   content = content.replace(/^<section[^>]*>/, (opening) => `${opening}${storageWarning()}`);
   // UI-03: barra flotante solo con iconos; los nombres quedan para VoiceOver.
-  const tabs = ["exercise", "complete", "builder", "assistant", "routine"].includes(state.view) ? "" : `<nav class="bottom-nav" aria-label="Navegación principal">${TABS.map(([view, label, name]) => `<button data-view="${view}" class="${active === view ? "active" : ""}" ${active === view ? 'aria-current="page"' : ""}>${icon(name, active === view)}<span class="visually-hidden">${label}</span></button>`).join("")}</nav>${assistant.active() ? `<button class="nav-assistant" data-view="assistant" aria-label="Asistente">${icon("chat")}</button>` : ""}`;
+  const visibleTabs = TABS.filter(([view]) => view !== "assistant" || assistant.active());
+  const tabs = !hasTabs() ? "" : `<nav class="bottom-nav" style="--tabs:${visibleTabs.length}" aria-label="Navegación principal">${visibleTabs.map(([view, label, name]) => `<button data-view="${view}" class="${active === view ? "active" : ""}" ${active === view ? 'aria-current="page"' : ""}>${icon(name, active === view)}<span class="visually-hidden">${label}</span></button>`).join("")}</nav>`;
   paint(app, `${content}${tabs}`, renderedView !== state.view);
   updateTimers();
 }
@@ -298,11 +302,12 @@ function renderHome() {
   const current = active?.exercises?.[index];
   const today = capitalize(new Intl.DateTimeFormat("es-CO", { weekday: "long", day: "numeric", month: "long" }).format(new Date()));
   const update = state.updateWaiting ? `<button class="ui-banner" data-action="update-app">Hay una versión nueva de Sterk. Toca para actualizar.</button>` : "";
+  const sessions = getHistorySessions(), planned = active ? "" : routines.home();
   const start = active
     ? `<h2 class="ui-group-header">Entrenamiento en curso</h2><button class="ui-group session-card" data-action="resume"><span class="session-card-top"><span><strong>${escapeHtml(activeLabel)}</strong><small>${current ? `${escapeHtml(current.exercise)} · ${index + 1} de ${active.exercises.length}` : "Sin ejercicios"}</small></span>${timer(active.clockStartedAt || active.startedAt, "num")}</span>${active.exercises.length ? `<span class="session-steps" aria-hidden="true">${active.exercises.map((exercise, position) => `<i class="${position === index ? "now" : exercise.status}" style="--share:${exerciseShare(exercise)}"></i>`).join("")}</span>` : ""}</button><button class="ui-button" data-action="resume">${icon("play")}Continuar entrenamiento</button>`
-    : routines.home() || `<button class="ui-button" data-action="new-session">Empezar entrenamiento</button>`;
+    : planned || `<button class="ui-button" data-action="new-session">Empezar entrenamiento</button>`;
   const otherActions = active ? `<div class="ui-group ui-group-end"><button class="ui-row ui-row-link" data-action="new-session"><span class="ui-row-icon">${icon("add")}</span><span class="ui-row-main">Empezar otro entrenamiento</span></button><button class="ui-row ui-row-danger" data-action="discard-session"><span class="ui-row-icon">${icon("trash")}</span><span class="ui-row-main">Descartar el entrenamiento en curso</span></button></div>` : "";
-  renderShell(`<section class="screen ui-screen home-screen"><header class="ui-title"><h1>Sterk</h1><p>${today}</p></header>${update}${start}${homeDashboard(getHistorySessions())}${otherActions}</section>`, "home");
+  renderShell(`<section class="screen ui-screen home-screen"><header class="ui-title"><h1>Sterk</h1><p>${today}</p></header>${update}${homeDashboard(sessions, start, active || planned ? 1 : 3)}${otherActions}</section>`, "home");
 }
 
 function renderBuilder() {
@@ -320,7 +325,7 @@ function renderBuilder() {
     const chosen = items.filter((exercise) => state.builderSelection.includes(exercise.id)).length;
     return `<details class="catalog-group" data-key="${escapeHtml(id)}" data-group="${escapeHtml(id)}" ${state.builderQuery || state.builderOpen?.[id] ? 'open' : ''} ${items.some((exercise) => matchesExercise(exercise, state.builderQuery)) ? '' : 'hidden'}><summary><strong>${escapeHtml(MUSCLE_GROUPS[id] || id)}</strong><span data-count-label ${state.builderQuery ? 'hidden' : ''}>${chosen ? `${chosen} de ${items.length}` : plural(items.length, 'ejercicio', 'ejercicios')}</span>${icon('down')}</summary><div class="ui-fold"><div class="ui-fold-in">${rows(items)}</div></div></details>`;
   };
-  renderShell(`<section class="screen ui-screen builder-screen"><nav class="ui-nav"><button class="ui-back" data-action="cancel-builder">${icon('left')}<span>${state.adding ? 'Entrenamiento' : 'Inicio'}</span></button></nav><header class="ui-title"><h1>${state.adding ? 'Añadir ejercicios' : 'Nuevo entrenamiento'}</h1><p>Busca por nombre, en español o inglés, o explora por grupo muscular.</p></header>${state.adding ? "" : routines.builder()}<label class="ui-search"><span class="visually-hidden">Buscar ejercicio</span>${icon('search')}<input id="exercise-search" type="search" placeholder="Buscar ejercicio" value="${escapeHtml(state.builderQuery)}" autocomplete="off"></label>
+  renderShell(`<section class="screen ui-screen builder-screen"><nav class="ui-nav"><button class="ui-back" data-action="cancel-builder">${icon('left')}<span>${state.adding ? 'Entrenamiento' : 'Inicio'}</span></button></nav><header class="ui-title"><h1>${state.adding ? 'Añadir ejercicios' : 'Nuevo entrenamiento'}</h1></header>${state.adding ? "" : routines.builder()}<label class="ui-search"><span class="visually-hidden">Buscar ejercicio</span>${icon('search')}<input id="exercise-search" type="search" placeholder="Buscar en español o inglés" value="${escapeHtml(state.builderQuery)}" autocomplete="off"></label>
   <div class="ui-group grouped-catalog"><p class="ui-empty" id="search-empty" ${visible.some((exercise) => matchesExercise(exercise, state.builderQuery)) ? 'hidden' : ''}>No hay ningún ejercicio con ese nombre. <button class="ui-link" data-action="create-custom">Crear ejercicio</button></p>${groups.map(group).join('')}</div>
   <details class="ui-group custom-exercise"><summary>${icon('add')}Crear ejercicio propio</summary><div class="ui-fold"><div class="ui-fold-in"><form id="custom-exercise-form"><label>Nombre<input name="name" required maxlength="50" autocomplete="off" value="${escapeHtml(state.builderQuery)}"></label><label>Grupo muscular<select name="muscleGroup">${Object.entries(MUSCLE_GROUPS).map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label><label>Categoría<select name="category">${CATEGORY_ORDER.map((id) => `<option value="${id}">${CATEGORY_LABELS[id]}</option>`).join('')}</select></label><button class="ui-pill" type="submit">Guardar ejercicio</button></form></div></div></details>
   <footer class="ui-dock ${selected.length ? '' : 'out'}" ${selected.length ? '' : 'inert'}><button class="ui-dock-side" data-action="show-selection" aria-haspopup="dialog"><span><span class="num" data-roll>${selected.length}</span> ${selected.length === 1 ? 'ejercicio' : 'ejercicios'}</span>${icon('up')}</button><button class="ui-dock-main" data-action="start-session">${state.adding ? 'Añadir' : 'Empezar'}</button></footer></section>`);
@@ -347,10 +352,29 @@ function openSelection() {
 }
 
 // UX-02: pantalla de ejercicio con aspecto de lista de iOS (docs/design-principles.md).
+// Series contadas de una entrada en una línea: el peso no se repite si no cambia («185 × 11, 9, 8 · 190 × 6»).
+function setsLine(entry) {
+  const line = (items) => items.filter(countsPart).reduce((groups, part) => {
+    const last = groups.at(-1);
+    if (last?.weight === part.weight) last.reps.push(part.reps); else groups.push({ weight: part.weight, reps: [part.reps] });
+    return groups;
+  }, []).map(({ weight, reps }) => `${formatNumber(weight)} × ${reps.join(", ")}`).join(" · ");
+  const sets = entrySets(entry), sided = sets.filter((set) => set.sides);
+  const whole = line(sets.filter((set) => !set.sides));
+  return [whole, ...SIDES.map((side) => { const text = line(sided.map((set) => set.sides[side])); return text && `${side === "left" ? "I" : "D"} ${text}`; })].filter(Boolean).join(" · ");
+}
+
+// UI-05: bajo las series, las últimas veces que se hizo el ejercicio, para decidir el peso sin salir del entrenamiento.
+function pastSessions(history) {
+  const rows = history.map((entry) => [entry, setsLine(entry)]).filter(([, text]) => text).slice(0, 4);
+  return rows.length ? `<h2 class="ui-group-header">Últimas veces</h2><div class="ui-group">${rows.map(([entry, text]) => `<div class="ui-row past-row"><span class="ui-muted">${formatDayMonth(entry.recordedAt)}</span><span class="ui-value num">${text}</span></div>`).join("")}</div>` : "";
+}
+
 function renderExercise() {
   const current = draft();
   if (!current) return renderEmptySession();
-  const previous = storage.getLastExerciseEntry(current.exerciseId, current.exercise, state.session.id);
+  const history = storage.getExerciseHistory(current.exerciseId, current.exercise).filter((entry) => entry.sessionId !== state.session.id);
+  const previous = history[0] || null;
   const previousSets = previous ? entrySets(previous) : null;
   const exercises = state.session.exercises;
   const index = state.exerciseIndex;
@@ -366,7 +390,7 @@ function renderExercise() {
   const raise = current.target?.raise ? `<p class="ex-raise">${icon("trend")}<span>${formatNumber(current.target.raise)} lb más: la última vez completaste todas las series.</span></p>` : "";
   const before = exercises[index - 1], after = exercises[index + 1];
   const dateLabel = inputDate(state.session.startedAt) === todayInputDate() ? "" : `${formatDate(state.session.startedAt)} · `;
-  renderShell(`<section class="screen exercise-screen ex"><header class="ex-nav"><button class="ex-back" data-action="leave-session" aria-label="Volver al inicio">${icon("left")}<span>${escapeHtml(categoryLabel(uniqueCategories(exercises)))}</span></button><span class="ex-clock">${dateLabel}<span data-roll>${index + 1}</span> de ${exercises.length} · ${timer(state.session.clockStartedAt || state.session.startedAt, "num")}</span><span class="ex-actions">${assistant.active() ? `<button class="ex-more" data-view="assistant" aria-label="Preguntar al asistente">${icon("chat")}</button>` : ""}<button class="ex-more" data-action="exercise-menu" aria-label="Opciones del entrenamiento" aria-haspopup="dialog">${icon("more")}</button></span></header><nav class="ex-steps" aria-label="Ejercicios del entrenamiento">${steps}</nav><div class="ex-body" data-key="exercise-${index}-${escapeHtml(current.exerciseId)}"><div class="ex-heading"><h1>${escapeHtml(current.exercise)}</h1><p>${details.join(" · ")}</p>${raise}</div>${techniqueRow(current)}<div class="ex-cols" aria-hidden="true"><span>Serie</span><span>Anterior</span><span>lb</span><span>Reps</span><span></span></div><div class="ex-group ${current.status === "skipped" ? "skipped" : ""}" role="list" aria-label="Series">${current.sets.map((set, position) => renderSetRows(set, position, previousSets)).join("")}<button class="ex-add" data-key="add-set" data-action="add-set">${icon("plus")}<span>Añadir serie</span></button></div><p class="ex-note" id="weight-help">Desliza un número para ajustarlo o tócalo para escribir.</p></div><footer class="ui-dock ex-bar">${before ? `<button class="ui-dock-side ex-bar-prev" data-action="previous">${icon("left")}<span>${escapeHtml(before.exercise)}</span></button>` : ""}${after ? `<button class="ui-dock-main ex-bar-next" data-action="next"><span>${escapeHtml(after.exercise)}</span>${icon("right")}</button>` : `<button class="ui-dock-main ex-bar-next" data-action="finish-session"><span>Finalizar</span></button>`}</footer></section>`);
+  renderShell(`<section class="screen exercise-screen ex"><header class="ex-nav"><button class="ex-back" data-action="leave-session" aria-label="Volver al inicio">${icon("left")}<span>${escapeHtml(categoryLabel(uniqueCategories(exercises)))}</span></button><span class="ex-clock">${dateLabel}<span data-roll>${index + 1}</span> de ${exercises.length} · ${timer(state.session.clockStartedAt || state.session.startedAt, "num")}</span><span class="ex-actions">${assistant.active() ? `<button class="ex-more" data-view="assistant" aria-label="Preguntar al asistente">${icon("chat", true)}</button>` : ""}<button class="ex-more" data-action="exercise-menu" aria-label="Opciones del entrenamiento" aria-haspopup="dialog">${icon("more")}</button></span></header><nav class="ex-steps" aria-label="Ejercicios del entrenamiento">${steps}</nav><div class="ex-body" data-key="exercise-${index}-${escapeHtml(current.exerciseId)}"><div class="ex-heading"><h1>${escapeHtml(current.exercise)}</h1><p>${details.join(" · ")}</p>${raise}</div>${techniqueRow(current)}<div class="ex-cols" aria-hidden="true"><span>Serie</span><span>Anterior</span><span>lb</span><span>Reps</span><span></span></div><div class="ex-group ${current.status === "skipped" ? "skipped" : ""}" role="list" aria-label="Series">${current.sets.map((set, position) => renderSetRows(set, position, previousSets)).join("")}<button class="ex-add" data-key="add-set" data-action="add-set">${icon("plus")}<span>Añadir serie</span></button></div><p class="ex-note" id="weight-help">Desliza un número para ajustarlo o tócalo para escribir.</p>${pastSessions(history)}</div><footer class="ui-dock ex-bar">${before ? `<button class="ui-dock-side ex-bar-prev" data-action="previous">${icon("left")}<span>${escapeHtml(before.exercise)}</span></button>` : ""}${after ? `<button class="ui-dock-main ex-bar-next" data-action="next"><span>${escapeHtml(after.exercise)}</span>${icon("right")}</button>` : `<button class="ui-dock-main ex-bar-next" data-action="finish-session"><span>Finalizar</span></button>`}</footer></section>`);
   mountTechnique();
 }
 
@@ -492,12 +516,12 @@ function renderComplete() {
   const { summary, previous } = state.completion;
   const difference = previous ? summary.volume - previous.volume : null;
   const label = summary.categoryLabel || "Entrenamiento";
-  const stats = [["barbell", "Ejercicios", formatTotal(summary.exerciseCount)], ["stack", "Series", formatTotal(summary.setCount)], ["repeat", "Repeticiones", formatTotal(summary.repCount)], ["timer", "Duración", formatDuration(summary.durationSeconds)], ["skip", "Omitidos", formatTotal(summary.skippedCount)]];
+  const stats = [["barbell", "Ejercicios", formatTotal(summary.exerciseCount)], ["stack", "Series", formatTotal(summary.setCount)], ["repeat", "Repeticiones", formatTotal(summary.repCount)], ["timer", "Duración", formatDuration(summary.durationSeconds)], ...(summary.skippedCount ? [["skip", "Omitidos", formatTotal(summary.skippedCount)]] : [])];
   const top = Math.max(summary.volume, previous?.volume || 0, 1);
   const comparison = difference === null
     ? `<p class="complete-delta">Es tu primer entrenamiento de ${escapeHtml(label)}.</p>`
     : `<div class="complete-compare"><span class="today">Hoy</span><i class="today" style="--share:${summary.volume / top}"></i><strong class="num today">${formatTotal(summary.volume)}</strong><span>Anterior</span><i style="--share:${previous.volume / top}"></i><strong class="num">${formatTotal(previous.volume)}</strong></div><p class="complete-delta">${difference >= 0 ? icon("trend") : ""}<span><strong class="num">${difference >= 0 ? "+" : "−"}${formatTotal(Math.abs(difference))} lb</strong> frente a tu anterior entrenamiento de ${escapeHtml(label)}</span></p>`;
-  renderShell(`<section class="screen ui-screen complete-screen"><div class="complete-mark">${checkMark()}</div><header class="ui-title ui-title-center"><h1>Entrenamiento guardado</h1><p>${escapeHtml(label)} · ${formatDate(summary.startedAt)}</p></header><div class="ui-group ui-pad complete-hero"><span class="chart-label">Volumen</span><strong class="chart-hero num"><span data-count="${summary.volume}">${formatTotal(summary.volume)}</span> <small>lb</small></strong>${comparison}</div><div class="ui-group">${stats.map(([name, title, value]) => `<div class="ui-row" data-sequence><span class="ui-row-lead">${icon(name)}${title}</span><span class="ui-value num">${value}</span></div>`).join("")}</div>${assistant.active() ? `<div class="ui-group ui-group-gap" data-sequence><button class="ui-row ui-row-link" data-assistant-ask="Analiza el entrenamiento que acabo de terminar. ¿Qué hago distinto la próxima vez?"><span class="ui-row-icon">${icon("chat")}</span><span class="ui-row-main">Analizar con el asistente</span></button></div>` : ""}<button class="ui-button" data-action="home" data-sequence>Volver al inicio</button></section>`);
+  renderShell(`<section class="screen ui-screen complete-screen"><div class="complete-mark">${checkMark()}</div><header class="ui-title ui-title-center"><h1>Entrenamiento guardado</h1><p>${escapeHtml(label)} · ${formatDate(summary.startedAt)}</p></header><div class="ui-group ui-pad complete-hero"><span class="chart-label">Volumen</span><strong class="chart-hero num"><span data-count="${summary.volume}">${formatTotal(summary.volume)}</span> <small>lb</small></strong>${comparison}</div><div class="ui-group">${stats.map(([name, title, value]) => `<div class="ui-row" data-sequence><span class="ui-row-lead">${icon(name)}${title}</span><span class="ui-value num">${value}</span></div>`).join("")}</div>${assistant.active() ? `<div class="ui-group ui-group-gap" data-sequence><button class="ui-row ui-row-link" data-assistant-ask="Analiza el entrenamiento que acabo de terminar. ¿Qué hago distinto la próxima vez?"><span class="ui-row-icon">${icon("chat", true)}</span><span class="ui-row-main">Analizar con el asistente</span></button></div>` : ""}<button class="ui-button" data-action="home" data-sequence>Volver al inicio</button></section>`);
   if (renderedView !== state.view) playSummary(app);
 }
 
@@ -558,9 +582,9 @@ function renderHistory() {
     months.get(key).push(session);
   });
   const weekday = (value) => new Intl.DateTimeFormat("es-CO", { weekday: "short" }).format(new Date(value)).replace(".", "");
-  const row = (session) => `<button class="ui-row history-row" data-history-session="${escapeHtml(session.id)}" aria-label="${escapeHtml(`${session.label}, ${formatDate(session.startedAt)}, ${formatTotal(session.volume)} lb`)}"><span class="history-day"><strong class="num">${new Date(session.startedAt).getDate()}</strong><small>${weekday(session.startedAt)}</small></span><span class="ui-row-main"><span class="ui-row-top"><strong>${escapeHtml(session.label)}</strong><span class="num">${formatTotal(session.volume)} lb</span></span><small>${session.entries.slice(0, 3).map((entry) => escapeHtml(entry.exercise)).join(" · ")}${session.entries.length > 3 ? ` · +${session.entries.length - 3}` : ""}</small><small>${plural(session.exerciseCount, "ejercicio", "ejercicios")} · ${plural(session.setCount, "serie", "series")}</small></span></button>`;
-  const results = [...months].map(([month, items]) => `<section class="history-month"><h2 class="ui-group-header">${escapeHtml(month)}</h2><div class="ui-group">${items.map(row).join("")}</div></section>`).join("") || `<p class="ui-empty">No hay entrenamientos con ese filtro o búsqueda.</p>`;
-  renderShell(`<section class="screen ui-screen history-screen"><header class="ui-title"><h1>Historial</h1><p>${plural(sessions.length, "entrenamiento", "entrenamientos")}</p></header>${sessions.length ? `<label class="ui-search"><span class="visually-hidden">Buscar ejercicio</span>${icon("search")}<input id="history-search" type="search" placeholder="Buscar ejercicio" value="${escapeHtml(state.historyQuery)}" autocomplete="off"></label>${segmented("Filtrar entrenamientos", "data-history-filter", [["all", "Todos"], ["push", "Push"], ["pull", "Pull"], ["legs", "Legs"], ["mixed", "Mixtos"]], state.historyFilter)}<div id="history-results">${results}</div>` : `<p class="ui-empty">Todavía no hay entrenamientos guardados. Cuando termines el primero, aparecerá aquí.</p>`}</section>`, "history");
+  const row = (session) => `<button class="ui-row history-row" data-history-session="${escapeHtml(session.id)}" aria-label="${escapeHtml(`${session.label}, ${formatDate(session.startedAt)}, ${formatTotal(session.volume)} lb, ${plural(session.exerciseCount, "ejercicio", "ejercicios")} · ${plural(session.setCount, "serie", "series")}`)}"><span class="history-day"><strong class="num">${new Date(session.startedAt).getDate()}</strong><small>${weekday(session.startedAt)}</small></span><span class="ui-row-main"><span class="ui-row-top"><strong>${escapeHtml(session.label)}</strong><span class="num">${formatTotal(session.volume)} lb</span></span><span class="ui-row-top"><small>${session.entries.slice(0, 3).map((entry) => escapeHtml(entry.exercise)).join(" · ")}${session.entries.length > 3 ? ` · +${session.entries.length - 3}` : ""}</small><small class="ui-muted">${plural(session.setCount, "serie", "series")}</small></span></span></button>`;
+  const results = [...months].map(([month, items]) => `<section class="history-month"><h2 class="ui-group-header"><span>${escapeHtml(month)}</span><span>${plural(items.length, "entrenamiento", "entrenamientos")}</span></h2><div class="ui-group">${items.map(row).join("")}</div></section>`).join("") || `<p class="ui-empty">No hay entrenamientos con ese filtro o búsqueda.</p>`;
+  renderShell(`<section class="screen ui-screen history-screen"><header class="ui-title"><h1>Historial</h1>${sessions.length ? `<p>${plural(sessions.length, "entrenamiento", "entrenamientos")}</p>` : ""}</header>${sessions.length ? `<label class="ui-search"><span class="visually-hidden">Buscar ejercicio</span>${icon("search")}<input id="history-search" type="search" placeholder="Buscar ejercicio" value="${escapeHtml(state.historyQuery)}" autocomplete="off"></label>${segmented("Filtrar entrenamientos", "data-history-filter", [["all", "Todos"], ["push", "Push"], ["pull", "Pull"], ["legs", "Legs"], ["mixed", "Mixtos"]], state.historyFilter)}<div id="history-results">${results}</div>` : `<div class="ui-blank">${icon("history", true)}<p>Todavía no hay entrenamientos guardados. Cuando termines el primero, aparecerá aquí.</p></div>`}</section>`, "history");
 }
 
 function renderHistoryDetail() {
@@ -569,12 +593,14 @@ function renderHistoryDetail() {
   const entries = session.entries.sort((a, b) => new Date(a.recordedAt) - new Date(b.recordedAt));
   const when = capitalize(new Intl.DateTimeFormat("es-CO", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(session.startedAt)));
   const figures = [...(session.durationSeconds ? [[formatDuration(session.durationSeconds), "Duración"]] : []), [formatTotal(session.volume), "Volumen · lb"], [formatTotal(session.setCount), "Series"]];
-  const exercise = (entry) => `<h2 class="ui-group-header"><span>${escapeHtml(entry.exercise)} · ${escapeHtml(MUSCLE_GROUPS[entry.muscleGroup] || entry.muscleGroup)}</span><span class="num">${formatTotal(entry.volume)} lb</span></h2><div class="ui-group">${entry.sets.map((set, index) => `<div class="ui-row"><span class="ui-muted">Serie ${index + 1}</span><span class="ui-value num history-set-description">${setDescription(set)}</span></div>`).join("")}</div>`;
+  // UI-05: las series van en columnas, no una por fila; a partir de cuatro pasan a otra línea.
+  const cell = (set, index) => `<div role="listitem" aria-label="Serie ${index + 1}, ${setDescription(set)}">${parts(set).map((part, side) => `<strong class="num${countsPart(part) ? "" : " off"}">${set.sides ? `<small>${side ? "D" : "I"}</small>` : ""}${formatNumber(part.weight)} × ${part.reps}</strong>`).join("")}<span>${set.completed === false && !parts(set).some((part) => part.completed) ? "Pendiente" : `Serie ${index + 1}`}</span></div>`;
+  const exercise = (entry) => `<h2 class="ui-group-header"><span>${escapeHtml(entry.exercise)} · ${escapeHtml(MUSCLE_GROUPS[entry.muscleGroup] || entry.muscleGroup)}</span><span class="num">${formatTotal(entry.volume)} lb</span></h2><div class="ui-group sets-grid" role="list" style="--cols:${entry.sets.length === 4 ? 2 : Math.min(3, entry.sets.length)}">${entry.sets.map(cell).join("")}</div>`;
   renderShell(`<section class="screen ui-screen history-detail-screen"><nav class="ui-nav"><button class="ui-back" data-view="history">${icon("left")}<span>Historial</span></button></nav><header class="ui-title"><h1>${escapeHtml(session.label)}</h1><p>${when} · ${formatTime(session.startedAt)}</p></header>${metricsRow(figures)}${entries.map(exercise).join("")}<h2 class="ui-group-header">Fecha del entrenamiento</h2><form id="history-date-form" class="ui-group"><div class="ui-row"><label for="history-date" class="visually-hidden">Fecha del entrenamiento</label><input id="history-date" name="date" type="date" value="${inputDate(session.startedAt)}" max="${todayInputDate()}" required><button class="ui-pill" type="submit">Guardar</button></div></form><p class="ui-group-footer">Cámbiala si registraste este entrenamiento otro día. La duración no cambia.</p><div class="ui-group ui-group-end"><button class="ui-row ui-row-danger" data-action="delete-session"><span class="ui-row-icon">${icon("trash")}</span><span class="ui-row-main">Eliminar entrenamiento</span></button></div></section>`, "history");
 }
 
 function renderSettings() {
-  renderShell(`<section class="screen ui-screen settings-screen">${settingsDashboard(getHistorySessions(), storage.getExerciseCatalog().filter((exercise) => exercise.custom).length, state.snapshots, assistant.settings())}</section>`, "settings");
+  renderShell(`<section class="screen ui-screen settings-screen">${settingsDashboard(getHistorySessions(), storage.getExerciseCatalog().filter((exercise) => exercise.custom).length, state.snapshots, assistant.settings(), storage.getRoutines().length)}</section>`, "settings");
 }
 
 // UX-01 e IA-01: las rutinas funcionan sin el asistente; el asistente las crea y las cambia, siempre con un toque de la persona.
@@ -583,8 +609,7 @@ const assistant = createAssistant({ app, storage, state, render, showToast, getS
 function renderAssistant() {
   if (!assistant.active()) { state.view = "home"; return render(); }
   const from = state.assistantFrom;
-  const [view, label] = Object.hasOwn(ASSISTANT_BACK, from) ? [from, ASSISTANT_BACK[from]] : TABS.find(([id]) => id === from) || TABS[0];
-  renderShell(assistant.screen(view, label));
+  renderShell(assistantPushed() ? assistant.screen(from, ASSISTANT_BACK[from]) : assistant.screen(), "assistant");
 }
 function renderRoutine() {
   const screen = routines.screen();

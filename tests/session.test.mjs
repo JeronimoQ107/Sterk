@@ -455,6 +455,39 @@ test('UI-03: cada cambio de vista tiene su animación y volver a dibujar la mism
   assert.deepEqual([kind('history', 'history-detail'), kind('history-detail', 'history')], ['push', 'pop']);
   assert.deepEqual([kind('home', 'builder'), kind('builder', 'home'), kind('builder', 'exercise')], ['push', 'pop', 'push']);
   assert.deepEqual([kind('exercise', 'complete'), kind('complete', 'home')], ['finish', 'fade']);
+  // UI-05: el asistente es la pestaña del centro; desde un entrenamiento o una rutina sigue entrando y saliendo de lado.
+  assert.deepEqual([kind('home', 'assistant'), kind('assistant', 'history'), kind('assistant', 'settings')], ['tab-next', 'tab-previous', 'tab-next']);
+  assert.deepEqual([kind('exercise', 'assistant'), kind('assistant', 'exercise'), kind('assistant', 'routine')], ['push', 'pop', 'push']);
+});
+
+test('UI-05: el asistente ocupa la barra solo si está activado y desde un entrenamiento conserva su botón de volver', () => {
+  const { run, click, app } = setup();
+  const tabs = () => [...app.innerHTML.matchAll(/<button data-view="([a-z]+)" class="(active)?"/g)].map(([, view, active]) => (active ? `${view}*` : view));
+  run('goHome();');
+  assert.deepEqual(tabs(), ['home*', 'history', 'progress', 'settings']);
+  assert.match(app.innerHTML, /--tabs:4"/);
+  storage.saveAssistantCode('codigo');
+  run('goHome();');
+  assert.deepEqual(tabs(), ['home*', 'history', 'assistant', 'progress', 'settings']);
+  click({ view: 'assistant' });
+  assert.deepEqual(tabs(), ['home', 'history', 'assistant*', 'progress', 'settings']);
+  assert.doesNotMatch(app.innerHTML, /ui-back" data-view/);
+  run('goHome(); state.builderSelection = ["pec-deck"]; startSession();');
+  click({ view: 'assistant' });
+  assert.deepEqual(tabs(), []);
+  assert.match(app.innerHTML, /class="ui-back" data-view="exercise"/);
+});
+
+test('UI-05: el ejercicio muestra las últimas veces, sin la sesión en curso ni lo que no cuenta', () => {
+  const { run, app } = setup();
+  const sets = (...items) => items.map(([weight, reps, completed = true]) => ({ weight, reps, completed }));
+  const save = (id, day, extra) => storage.saveWorkoutEntry({ id, sessionId: `s-${id}`, exerciseId: 'pec-deck', exercise: 'Pec Deck', muscleGroup: 'chest', category: 'push', recordedAt: `2026-01-${day}T18:00:00`, date: `${day}/1/2026`, ...extra });
+  save('a', '05', { sets: sets([100, 10], [100, 9], [110, 6]) });
+  save('b', '08', { sets: sets([100, 0], [100, 8, false]) });
+  save('c', '12', { unilateral: true, sets: [{ completed: true, sides: { left: { weight: 40, reps: 10, completed: true }, right: { weight: 40, reps: 8, completed: true } } }] });
+  run('state.builderSelection = ["pec-deck"]; startSession();');
+  const rows = [...app.innerHTML.matchAll(/past-row">.*?<\/span><span class="ui-value num">(.*?)<\/span>/g)].map((match) => match[1]);
+  assert.deepEqual(rows, ['I 40 × 10 · D 40 × 8', '100 × 10, 9 · 110 × 6']);
 });
 
 // UX-01 e IA-02: rutinas y asistente dentro de la app.
@@ -478,7 +511,7 @@ test('a routine day starts from Inicio, follows its order and raises the weight 
   const view = setup();
   saveRoutine();
   view.run('goHome();');
-  assert.match(view.app.innerHTML, /Te toca.*Prueba.*Empuje.*Bench Press · Shoulder Press.*Empezar Empuje.*Elegir otros ejercicios/s);
+  assert.match(view.app.innerHTML, /Te toca.*Prueba.*Empuje.*Bench Press.*1 × 5 · 100 lb.*Shoulder Press.*Empezar Empuje.*Elegir otros ejercicios/s);
   view.click({ action: 'routine-start', routineId: 'r', day: '0' });
   assert.deepEqual(storage.getActiveSession().exercises.map((item) => [item.exercise, item.sets[0].weight, item.sets[0].reps, item.sets[0].completed]), [['Bench Press', 100, 5, false], ['Shoulder Press', 100, 5, false]]);
   assert.match(view.app.innerHTML, /objetivo 5</);
@@ -519,7 +552,7 @@ test('the routine screen shows the weights for today and survives being deleted'
   saveRoutine();
   run('goHome();');
   click({ routine: 'r' });
-  assert.match(app.innerHTML, /Día 1 · Empuje.*Te toca.*Bench Press.*1 × 5 · 100 lb.*Día 2 · Tirón.*Cambiar el nombre.*Eliminar rutina/s);
+  assert.match(app.innerHTML, /Día 1 · Empuje.*Te toca.*Bench Press.*1 × 5.*100 lb.*Día 2 · Tirón.*Cambiar el nombre.*Eliminar rutina/s);
   assert.doesNotMatch(app.innerHTML, /Cambiar con el asistente/);
   click({ action: 'routine-delete' });
   assert.deepEqual(storage.getRoutines(), []);

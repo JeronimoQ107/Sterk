@@ -52,6 +52,8 @@ Contraste comprobado (WCAG AA): texto ≥ 4,5:1 y controles ≥ 3:1 sobre su fon
 - Objetivos táctiles de 44 × 44 px como mínimo.
 - Lo que más se usa va arriba y a mano; las acciones de sesión van en el menú `⋯`.
 - Las acciones que borran datos van en un menú o al final de la pantalla, en `--danger`, y siempre se confirman.
+- Espacio (UI-05): un hueco grande se llena con datos que ya existen y ayudan a decidir, no con adornos ni tarjetas de relleno. Si una fila deja vacío el centro, se usan los dos extremos (nombre a la izquierda, cifra a la derecha) o columnas.
+- Pantalla sin datos: `ui-blank`, con el icono macizo de la sección y una frase en el centro del hueco. Nunca una fila de ceros.
 
 ## Pantalla de ejercicio (UX-02)
 
@@ -66,6 +68,7 @@ Es la referencia del resto de la app. Maqueta aprobada en la revisión del 2026-
 - Por lado: cada serie se divide en dos filas, I y D, con un marcador cada una. Sin casilla de "ambos".
 - Abajo, dos píldoras flotantes: ejercicio anterior a la izquierda (neutra) y siguiente a la derecha (rellena).
 - Al deslizar peso o repeticiones el campo se abre y muestra el valor anterior y el siguiente; en reposo no se ven.
+- Bajo la lista, «Últimas veces»: hasta cuatro sesiones anteriores del ejercicio, una por línea (`130 × 9, 8, 8`). Solo se consulta, no se toca (UI-05).
 - Si el ejercicio tiene animación, bajo el título hay una fila «Ver técnica» en `--accent` (decidido el 2026-11-20). Está plegada por defecto para no empujar las series; al abrirla muestra la animación sobre `--surface` y una nota breve sobre el color. Con movimiento reducido no se reproduce sola.
 - Sin botón "Registrar ejercicio" (decidido el 2026-11-19): al marcar la última serie con repeticiones se registra y pasa al siguiente pendiente; al salir del ejercicio por cualquier vía con alguna serie o lado marcado, se registra lo marcado; sin nada marcado queda pendiente. Finalizar sigue siendo una acción explícita y se bloquea mientras haya ejercicios pendientes sin nada marcado.
 
@@ -87,9 +90,13 @@ Es la referencia del resto de la app. Maqueta aprobada en la revisión del 2026-
 
 ## Iconos, barras y hojas (UI-03)
 
-- Iconos de Phosphor (`src/icons.js`), de trazo; rellenos solo en la pestaña activa. Siempre acompañados de texto, salvo en la barra de pestañas y en botones de uso conocido (volver, cerrar, `⋯`), que llevan nombre accesible.
+- Iconos de Phosphor (`src/icons.js`) pensados como espacio negativo (UI-05): una silueta maciza con el detalle recortado. Los que encabezan una fila, un dato o una pantalla sin datos son siempre macizos. Las flechas, buscar, cerrar y `⋯` siguen siendo de trazo: indican, no nombran.
+- En la barra, la pestaña activa es la maciza y las demás van de trazo, con la misma silueta. Un icono que no se pueda rellenar sin cambiar de forma no sirve para una pestaña.
+- El asistente es una burbuja con una mancuerna: rellena, la mancuerna es el hueco.
+- Siempre acompañados de texto, salvo en la barra de pestañas y en botones de uso conocido (volver, cerrar, `⋯`), que llevan nombre accesible.
 - Barra de pestañas flotante solo con iconos, redondeada y casi opaca, en una capa sobre el contenido. Sin desenfoque: en un iPhone se recalcula en cada fotograma. Las pantallas dejan sitio al final para que no tape la última fila.
-- Asistente (IA-01): botón redondo separado, a la derecha de la barra de pestañas, porque abre una pantalla aparte con volver. Solo aparece si está activado.
+- Asistente en la barra (UI-05): es la pestaña del centro, solo si está activado; sin él quedan cuatro. Su campo de pregunta flota sobre la barra. Abierto desde un ejercicio, un resumen o una rutina, es una pantalla con volver y sin barra, para no perder el sitio. Sustituye al botón redondo separado de 1.14.0.
+- Un SVG que se anima se coloca en píxeles enteros: en Safari, uno quieto a medio píxel salta al terminar la animación.
 - Acciones al pie (anterior y siguiente, selección del constructor): `ui-dock`, con el mismo estilo flotante.
 - Menús, selectores y confirmaciones: hoja inferior (`showSheet`, `ask`, `notice`). Nada de `alert()` ni `confirm()`. El botón dice la acción («Eliminar»), y las que borran datos van en `--danger`.
 
@@ -116,7 +123,7 @@ Desde 1.9.0 los iconos de la app (`icons/`) son la mancuerna de siempre en blanc
 
 ## Componentes compartidos (desde 1.9.0)
 
-Las pantallas se construyen con las clases `ui-*` de `src/styles.css`: `ui-title` (título grande y subtítulo), `ui-nav` y `ui-back` (volver), `ui-group-header`, `ui-group`, `ui-row` y `ui-group-footer` (listas agrupadas), `ui-button` (único botón relleno), `ui-button-plain`, `ui-pill`, `ui-search`, `ui-segmented` (con indicador deslizante), `ui-metrics`, `ui-check` (marca de hecho), `ui-dock` (barra flotante), `ui-fold` (contenido plegable) y `ui-sheet` (hoja). Una pantalla nueva debería poder hacerse solo con ellas.
+Las pantallas se construyen con las clases `ui-*` de `src/styles.css`: `ui-title` (título grande y subtítulo), `ui-nav` y `ui-back` (volver), `ui-group-header`, `ui-group`, `ui-row` y `ui-group-footer` (listas agrupadas), `ui-button` (único botón relleno), `ui-button-plain`, `ui-pill`, `ui-search`, `ui-segmented` (con indicador deslizante), `ui-metrics`, `ui-blank` (pantalla sin datos), `ui-check` (marca de hecho), `ui-dock` (barra flotante), `ui-fold` (contenido plegable) y `ui-sheet` (hoja). Una pantalla nueva debería poder hacerse solo con ellas.
 
 ## Cómo comprobar un cambio de interfaz
 
