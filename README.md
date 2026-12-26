@@ -1,6 +1,6 @@
 # Sterk
 
-PWA personal para registrar entrenamientos desde un iPhone con pocos toques. Versión actual: **1.18.0**. HTML, CSS y JavaScript vanilla, con datos locales en el navegador.
+PWA personal para registrar entrenamientos desde un iPhone con pocos toques. Versión actual: **1.19.0**. HTML, CSS y JavaScript vanilla, con datos locales en el navegador.
 
 ## Ejecutar y comprobar
 
@@ -23,15 +23,18 @@ Abre `http://127.0.0.1:8083`. Las pruebas usan almacenamiento y entorno simulado
 - Controles táctiles de peso y repeticiones, entrada manual, referencia al entrenamiento anterior y las últimas cuatro veces de cada ejercicio.
 - Navegación entre ejercicios, omisión y recuperación de una sesión activa.
 - Duración automática y finalización explícita del entrenamiento. Registrar el último ejercicio deja abierta la sesión.
-- Historial por entrenamiento, detalle de series y edición de fecha durante el registro o desde el historial.
+- Historial por entrenamiento, con corrección de series, cambio de fecha y la opción de repetirlo o guardarlo como rutina.
+- Al terminar, cada ejercicio se compara con la última vez que se hizo.
+- Ejercicios con el peso del cuerpo: solo se anota el peso añadido.
+- Recordatorio de copia de seguridad, que en el iPhone se guarda con el menú Compartir.
 - Progreso por 30 días, 90 días o todo el historial; análisis bilateral o por lado; gráficas de rendimiento estimado, volumen y repeticiones.
 - Biblioteca de ejercicios personalizados, archivo de ejercicios y borrado de datos con confirmación.
 - Respaldo JSON V4, importación compatible con V1–V4 y migración del historial de V0.
 - Manifest, iconos y service worker con precaché de recursos para la PWA.
-- Rutinas guardadas: Inicio propone el día que toca y sube el peso cuando se completó la vez anterior.
+- Rutinas guardadas, hechas a mano, desde el historial o con el asistente: Inicio propone el día que toca y sube el peso cuando se completó la vez anterior.
 - Asistente con Claude (IA-01, IA-02), que responde a partir de los entrenamientos guardados y prepara entrenamientos, rutinas y cambios que se aplican con un toque. Se activa en Ajustes con un código de acceso y necesita su propio servidor ([server/README.md](server/README.md)).
 
-De los 60 ejercicios del catálogo, 57 tienen ilustración y animación de la técnica; Triceps Extension, Leg Curl y Calf Raise, que son nombres genéricos, muestran un icono, igual que los ejercicios personalizados. La animación está en la pantalla del ejercicio («Ver técnica», plegada por defecto). El detalle del historial permite ajustar la fecha y eliminar datos, pero aún no editar peso y repeticiones guardados.
+De los 60 ejercicios del catálogo, 57 tienen ilustración y animación de la técnica; Triceps Extension, Leg Curl y Calf Raise, que son nombres genéricos, muestran un icono, igual que los ejercicios personalizados. La animación está en la pantalla del ejercicio («Ver técnica», plegada por defecto). El detalle del historial permite corregir las series, ajustar la fecha y eliminar datos.
 
 ## Estructura actual
 
@@ -46,6 +49,8 @@ src/data.js                Catálogo, grupos y categorías
 src/storage.js             Persistencia, migraciones y respaldos
 src/snapshots.js           Copias automáticas antes de cada versión (IndexedDB)
 src/version.js             Versión de la app
+src/backup.js              Recordatorio y entrega de la copia (Compartir o descarga)
+src/history-edit.js        Corrección de series de un entrenamiento guardado
 src/sets.js                Series, lados y totales
 src/progress.js            Cálculos de progreso
 src/dashboard.js           Inicio, Ajustes y Progreso

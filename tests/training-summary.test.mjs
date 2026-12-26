@@ -59,7 +59,7 @@ test('the summary includes profile, catalog, routines and months, and is stable 
     sessions: [session(2, [entry(bench, [set(182.5, 6), set(180, 6)])], { plan: { id: 'r', day: 0 } }), session(40, [entry(bench, [set(150, 6)])])],
     catalog: [...DEFAULT_EXERCISES, { id: 'custom-1', name: 'Press\nraro', muscleGroup: 'chest', category: 'push' }],
     profile: { goal: 'strength', days: 4, minutes: 45, equipment: 'home', notes: 'Hombro\n\nderecho' },
-    routines: [{ id: 'r', name: 'Fuerza', updatedAt: daysAgo(10), days: [{ name: 'Empuje', exercises: [{ exerciseId: bench, exercise: 'Bench Press', sets: 3, repsMin: 5, repsMax: 5, weight: 150, since: daysAgo(10) }] }, { name: 'Tirón', exercises: [] }] }],
+    routines: [{ id: 'r', name: 'Fuerza', updatedAt: daysAgo(10), days: [{ name: 'Empuje', exercises: [{ exerciseId: bench, exercise: 'Bench Press', sets: 3, repsMin: 5, repsMax: 5, weight: 150, since: daysAgo(10) }] }, { name: 'Tirón', exercises: [{ exerciseId: 'lat-pulldown', exercise: 'Lat Pulldown', sets: 3, repsMin: 8, repsMax: 12 }] }] }],
   };
   const text = trainingSummary({ ...input, now: NOW });
   assert.match(text, /miércoles, 23 de diciembre de 2026/);

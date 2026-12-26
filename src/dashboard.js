@@ -1,10 +1,11 @@
 import { icon } from './icons.js';
-import { MUSCLE_GROUPS } from './data.js';
+import { MUSCLE_GROUPS, isBodyweight } from './data.js';
+import { agoText } from './backup.js';
 import { countsPart } from './sets.js';
 import { APP_VERSION } from './version.js';
 import { PLOT, linePath, dotsPath, plotLeft, plotTop } from './progress-chart.js';
 import { inPeriod, overview, exerciseOptions, availableSides, exerciseSeries, personalRecords, muscleGroupSets } from './progress.js';
-import { escapeHtml as escape, formatTotal as number, formatDayMonth as date } from './format.js';
+import { escapeHtml as escape, formatTotal as number, formatDayMonth as date, loadText } from './format.js';
 // UI-01: el rendimiento estimado es una estimación; se muestra en libras enteras. Los cálculos conservan el valor exacto.
 const estimate = (value) => number(Math.round(value));
 // Porcentajes con un decimal; un cambio que redondea a 0 se muestra como "0%", sin signo.
@@ -35,7 +36,9 @@ function homeInsight(sessions) {
           return countsPart(oldPart) && oldPart.weight === part.weight ? [oldPart.reps] : [];
         })));
         const best = Math.max(0, ...prior);
-        if (prior.length && part.reps > best) return { title: 'Más repeticiones con el mismo peso', detail: `${entry.exercise} · ${number(part.weight)} lb`, value: `+${part.reps - best} rep${part.reps - best === 1 ? '' : 's'}` };
+        const body = isBodyweight(entry);
+        const load = part.weight > 0 ? ` · ${body ? '+' : ''}${number(part.weight)} lb` : '';
+        if (prior.length && part.reps > best) return { title: load ? 'Más repeticiones con el mismo peso' : 'Más repeticiones', detail: `${entry.exercise}${load}`, value: `+${part.reps - best} rep${part.reps - best === 1 ? '' : 's'}` };
       }
     }
   }
@@ -70,6 +73,22 @@ export function homeDashboard(sessions, start = '', recent = 1) {
   const exercises = ({ entries }) => entries.slice(0, 3).map((entry) => entry.exercise).join(' · ') + (entries.length > 3 ? ` · +${entries.length - 3}` : '');
   const rows = sessions.slice(0, recent).map((session) => `<button class="ui-row" data-history-session="${escape(session.id)}"><span class="ui-row-main"><span class="ui-row-top"><strong>${escape(session.label)}</strong><span class="ui-muted">${date(session.startedAt)}</span></span><small>${escape(exercises(session))}</small><small>${sessionSummary(session)}</small></span>${chevron()}</button>`);
   return `${weekStrip(sessions)}${start}${insightGroup}<h2 class="ui-group-header">${rows.length > 1 ? 'Últimos entrenamientos' : 'Último entrenamiento'}</h2><div class="ui-group">${rows.join('')}<button class="ui-row ui-row-link" data-view="history">Ver todo el historial</button></div>`;
+}
+
+// MET-03: qué pasó en cada ejercicio frente a la última vez que se hizo, por su mejor serie.
+const changeText = ({ status, change }) => {
+  if (status === 'first') return 'Primera vez';
+  if (status === 'mixed') return 'Otra carga';
+  if (status === 'same') return change.value ? 'Parecido' : 'Igual';
+  const value = Math.abs(change.unit === '%' ? Math.round(change.value) || 1 : change.value), sign = change.value > 0 ? '+' : '−';
+  return `${sign}${number(value)}${change.unit === '%' ? ' %' : change.unit === 'lb' ? ' lb' : value === 1 ? ' rep' : ' reps'}`;
+};
+export function comparisonList(items = []) {
+  const compared = items.filter((item) => item.status !== 'first'), better = compared.filter((item) => item.status === 'up').length;
+  if (!compared.length) return '';
+  const best = (pairs, body) => pairs.map(([side, part]) => `${side === 'both' ? '' : side === 'left' ? 'I ' : 'D '}${loadText(part.weight, part.reps, body)}`).join(' · ');
+  const row = (item) => `<div class="ui-row" data-sequence><span class="ui-row-main"><strong>${escape(item.exercise)}</strong><small class="num">${best(item.now, item.bodyweight)}${item.before.length && (item.change.value || item.status === 'mixed') ? ` · antes ${best(item.before, item.bodyweight)}` : ''}</small></span><span class="ui-value num ${item.status === 'up' ? 'ui-accent' : ''}">${changeText(item)}</span></div>`;
+  return `<h2 class="ui-group-header"><span>Tu mejor serie frente a la última vez</span><span>${better ? `${number(better)} de ${number(compared.length)} ${better === 1 ? 'mejora' : 'mejoran'}` : ''}</span></h2><div class="ui-group complete-exercises">${items.map(row).join('')}</div>`;
 }
 
 const metricDefinitions = {
@@ -133,19 +152,24 @@ export function progressDashboard(sessions, state) {
   const points = exerciseSeries(filtered, state.progressExercise, state.progressSide);
   if (!metricDefinitions[state.progressMetric]) state.progressMetric = 'performance';
   const latest = points.at(-1);
-  const metric = metricDefinitions[state.progressMetric];
+  // LOAD-01: con el peso del cuerpo, o sin ninguna carga, el rendimiento estimado y el volumen saldrían de un peso que no se conoce.
+  const body = isBodyweight(sessions.flatMap((session) => session.entries).find((entry) => entry.exerciseId === state.progressExercise));
+  const repsOnly = body || (points.length > 0 && points.every((point) => !point.maxWeight));
+  const metricId = repsOnly ? 'reps' : state.progressMetric;
+  const metric = metricDefinitions[metricId];
   const records = personalRecords(points);
   const groups = muscleGroupSets(filtered);
   const maxGroupSets = Math.max(1, ...groups.map((group) => group.sets));
   const groupSummary = groups.length ? `<h2 class="ui-group-header"><span>Series por grupo muscular</span><span>${number(groups.reduce((sum, group) => sum + group.sets, 0))} en total</span></h2><section class="ui-group ui-pad muscle-bars">${groups.map((group) => `<div data-key="${escape(group.id)}"><span>${escape(MUSCLE_GROUPS[group.id] || group.id)}</span><i style="--share:${group.sets / maxGroupSets}"></i><strong class="num">${number(group.sets)}</strong></div>`).join('')}</section>` : '';
   const record = (name, label, value, detail) => `<div class="ui-row"><span class="ui-row-lead">${icon(name)}${label}</span><span class="record-value"><strong class="num">${value}</strong><small>${detail}</small></span></div>`;
-  const recordRows = records ? `<h2 class="ui-group-header">Récords del periodo</h2><div class="ui-group">${record('trophy', 'Rendimiento', `${estimate(records.performance.estimatedOneRepMax)} lb`, `${number(records.performance.weight)} × ${records.performance.reps}`)}${record('barbell', 'Mayor carga', `${number(records.weight.maxWeight)} lb`, `${records.weight.maxWeightReps} reps`)}${record('repeat', 'Más repeticiones', records.reps.maxReps, `con ${number(records.reps.maxRepsWeight)} lb`)}${record('stack', 'Mayor volumen', `${number(records.volume.volume)} lb`, date(records.volume.date))}</div>` : '';
-  const table = points.length ? `<details class="ui-group progress-records"><summary>Ver registros (${points.length})${icon('down')}</summary><div class="ui-fold"><div class="ui-fold-in"><div class="records-scroll"><table><caption class="visually-hidden">Rendimiento, volumen y repeticiones por sesión</caption><thead><tr><th>Fecha</th><th>Mejor serie</th><th>Rendimiento</th><th>Volumen</th><th>Reps</th></tr></thead><tbody>${[...points].reverse().map((point) => `<tr><td>${date(point.date)}</td><td>${number(point.weight)} × ${point.reps}</td><td>${estimate(point.estimatedOneRepMax)} lb</td><td>${number(point.volume)} lb</td><td>${number(point.totalReps)}</td></tr>`).join('')}</tbody></table></div></div></div></details>` : '';
+  const bodyRecords = records && repsOnly ? `${record('repeat', 'Más repeticiones', records.reps.maxReps, records.reps.maxRepsWeight ? `con +${number(records.reps.maxRepsWeight)} lb` : date(records.reps.date))}${records.weight.maxWeight ? record('barbell', 'Mayor peso añadido', `+${number(records.weight.maxWeight)} lb`, `${records.weight.maxWeightReps} reps`) : ''}` : '';
+  const recordRows = bodyRecords ? `<h2 class="ui-group-header">Récords del periodo</h2><div class="ui-group">${bodyRecords}</div>` : records ? `<h2 class="ui-group-header">Récords del periodo</h2><div class="ui-group">${record('trophy', 'Rendimiento', `${estimate(records.performance.estimatedOneRepMax)} lb`, `${number(records.performance.weight)} × ${records.performance.reps}`)}${record('barbell', 'Mayor carga', `${number(records.weight.maxWeight)} lb`, `${records.weight.maxWeightReps} reps`)}${record('repeat', 'Más repeticiones', records.reps.maxReps, `con ${number(records.reps.maxRepsWeight)} lb`)}${record('stack', 'Mayor volumen', `${number(records.volume.volume)} lb`, date(records.volume.date))}</div>` : '';
+  const table = points.length ? `<details class="ui-group progress-records"><summary>Ver registros (${points.length})${icon('down')}</summary><div class="ui-fold"><div class="ui-fold-in"><div class="records-scroll"><table><caption class="visually-hidden">${repsOnly ? 'Repeticiones por sesión' : 'Rendimiento, volumen y repeticiones por sesión'}</caption><thead><tr><th>Fecha</th><th>Mejor serie</th>${repsOnly ? '' : '<th>Rendimiento</th><th>Volumen</th>'}<th>Reps</th></tr></thead><tbody>${[...points].reverse().map((point) => `<tr><td>${date(point.date)}</td><td>${repsOnly ? loadText(point.maxRepsWeight, point.maxReps, true) : `${number(point.weight)} × ${point.reps}`}</td>${repsOnly ? '' : `<td>${estimate(point.estimatedOneRepMax)} lb</td><td>${number(point.volume)} lb</td>`}<td>${number(point.totalReps)}</td></tr>`).join('')}</tbody></table></div></div></div></details>` : '';
   const name = options.find((option) => option.id === state.progressExercise)?.name || '';
   const sideChoice = sides.length > 1 || (sides.length && sides[0] !== 'both') ? segmented('Registro', 'data-progress-side', sides.map((side) => [side, sideNames[side]]), state.progressSide) : '';
   const graph = !latest
     ? '<div class="quiet-empty"><strong>Sin registros en este periodo</strong><p>Prueba otro periodo o completa una sesión con este ejercicio.</p></div>'
-    : `<div class="chart-heading"><div><span class="chart-label" data-chart-label>${metric.shortLabel}</span><strong class="chart-hero num"><span data-chart-value data-roll>${metric.format(latest[metric.field])}</span> <small>${metric.unit}</small></strong><span class="chart-detail" data-chart-detail>${pointDetail(latest, state.progressMetric)}</span></div><div class="chart-change"><strong class="num" data-chart-change>${pointChange(points, points.length - 1, metric.field)}</strong><small>frente al anterior</small></div></div>${points.length > 1 ? chart(points, state.progressMetric) : '<p class="quiet-empty">La gráfica aparecerá con el próximo registro.</p>'}${segmented('Métrica de la gráfica', 'data-progress-metric', Object.entries(metricDefinitions).map(([id, item]) => [id, item.label]), state.progressMetric)}`;
+    : `<div class="chart-heading"><div><span class="chart-label" data-chart-label>${metric.shortLabel}</span><strong class="chart-hero num"><span data-chart-value data-roll>${metric.format(latest[metric.field])}</span> <small>${metric.unit}</small></strong><span class="chart-detail" data-chart-detail>${pointDetail(latest, metricId)}</span></div><div class="chart-change"><strong class="num" data-chart-change>${pointChange(points, points.length - 1, metric.field)}</strong><small>frente al anterior</small></div></div>${points.length > 1 ? chart(points, metricId) : '<p class="quiet-empty">La gráfica aparecerá con el próximo registro.</p>'}${repsOnly ? '' : segmented('Métrica de la gráfica', 'data-progress-metric', Object.entries(metricDefinitions).map(([id, item]) => [id, item.label]), metricId)}`;
   const exercise = options.length
     ? `<section class="ui-group progress-detail" data-chart><button class="ui-row progress-picker-trigger" data-action="progress-picker" aria-label="Ejercicio: ${escape(name)}. Cambiar"><strong>${escape(name)}</strong>${icon('updown')}</button><div class="ui-pad">${sideChoice}${graph}</div></section>`
     : `<section class="ui-blank">${icon('chart', true)}<p>Tu progreso empieza con una sesión. Termina un entrenamiento para ver tus resultados.</p><button class="ui-pill" data-action="new-session">Crear entrenamiento</button></section>`;
@@ -165,12 +189,19 @@ function snapshotSection(snapshots) {
   return `<h2 class="ui-group-header">Copias automáticas</h2><div class="ui-group">${rows}</div><p class="ui-group-footer">Al actualizarse, Sterk guarda tus datos en este dispositivo y conserva las tres últimas copias. No sustituyen exportar: se pierden si borras la app.</p>`;
 }
 
-export function settingsDashboard(sessions, customCount, snapshots = null, assistant = '', routineCount = 0) {
+// DATA-04: `backup` es el resultado de backupStatus. La fecha solo se conoce desde 1.19.0.
+function backupText(backup) {
+  if (!backup?.last) return 'Guarda un archivo con todos tus datos';
+  const pending = backup.pending ? ` · ${plural(backup.pending, 'entrenamiento nuevo', 'entrenamientos nuevos')}` : ' · al día';
+  return `Última copia ${agoText(backup.last)}${pending}`;
+}
+
+export function settingsDashboard(sessions, customCount, snapshots = null, assistant = '', routineCount = 0, backup = null) {
   return `<header class="ui-title"><h1>Ajustes</h1></header>
     <h2 class="ui-group-header">Tus datos</h2>
     ${metricsRow([[number(sessions.length), 'Entrenamientos'], [number(routineCount), 'Rutinas'], [number(customCount), 'Ejercicios propios']])}
     <p class="ui-group-footer">Se guardan solo en este dispositivo. Exporta una copia para conservarlos fuera de él.</p>
-    <div class="ui-group ui-group-gap"><button class="ui-row" data-action="export"><span class="ui-row-icon">${icon('export')}</span><span class="ui-row-main"><strong>Exportar copia</strong><small>Guarda un archivo con todos tus datos</small></span>${chevron()}</button><button class="ui-row" data-action="import"><span class="ui-row-icon">${icon('import')}</span><span class="ui-row-main"><strong>Restaurar copia</strong><small>Reemplaza tus datos por los del archivo</small></span>${chevron()}</button></div>
+    <div class="ui-group ui-group-gap"><button class="ui-row" data-action="export"><span class="ui-row-icon">${icon('export')}</span><span class="ui-row-main"><strong>Exportar copia</strong><small>${backupText(backup)}</small></span>${chevron()}</button><button class="ui-row" data-action="import"><span class="ui-row-icon">${icon('import')}</span><span class="ui-row-main"><strong>Restaurar copia</strong><small>Reemplaza tus datos por los del archivo</small></span>${chevron()}</button></div>
     ${snapshotSection(snapshots)}
     ${assistant}
     <h2 class="ui-group-header">Borrar datos</h2>

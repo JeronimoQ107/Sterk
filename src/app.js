@@ -1,20 +1,22 @@
-import { CATEGORY_LABELS, CATEGORY_ORDER, DEFAULT_ENTRY, EXERCISE_ANIMATIONS, EXERCISE_IMAGES, MUSCLE_GROUPS, categoryLabel, matchesExercise, searchText } from "./data.js";
+import { CATEGORY_LABELS, CATEGORY_ORDER, DEFAULT_ENTRY, EXERCISE_ANIMATIONS, EXERCISE_IMAGES, MUSCLE_GROUPS, categoryLabel, isBodyweight, matchesExercise, searchText } from "./data.js";
 import { storage } from "./storage.js";
 import { createSnapshots } from "./snapshots.js";
 import { APP_VERSION } from "./version.js";
 
-import { SIDES, parts, countsPart, countsSet, setReps, resetSet } from "./sets.js";
+import { SIDES, parts, countsPart, entryTotals, resetSet } from "./sets.js";
+import { backupStatus, deliverBackup } from "./backup.js";
+import { openHistoryEditor } from "./history-edit.js";
 import { openWeightPicker } from "./weight-picker.js";
 import { bindWeightControl } from "./weight-control.js";
 import { bindRepsControl } from "./reps-control.js";
 import { openRepsPicker } from "./reps-picker.js";
-import { homeDashboard, progressDashboard, settingsDashboard, plural, metricsRow, segmented } from "./dashboard.js";
-import { exerciseOptions } from "./progress.js";
+import { homeDashboard, progressDashboard, settingsDashboard, comparisonList, plural, metricsRow, segmented } from "./dashboard.js";
+import { compareEntries, exerciseOptions, frequentExercises, sharedVolume } from "./progress.js";
 import { icon, checkMark } from "./icons.js";
 import { paint, transition, transitionKind, afterPause, sweep, slideIn, fadeIn, reorder, roll, bindFolds, playSummary } from "./motion.js";
 import { showSheet, ask, notice } from "./sheet.js";
 import { bindChart, chartState, morphChart } from "./progress-chart.js";
-import { escapeHtml, formatDayMonth, formatNumber, formatTotal } from "./format.js";
+import { escapeHtml, formatDayMonth, formatNumber, formatTotal, loadText } from "./format.js";
 import { createAssistant } from "./assistant.js";
 import { createRoutines } from "./routine-view.js";
 import { repsText } from "./routines.js";
@@ -22,7 +24,7 @@ import { repsText } from "./routines.js";
 const app = document.querySelector("#app");
 const toast = document.querySelector("#toast");
 const importInput = document.querySelector("#import-data");
-const state = { view: "home", session: null, exerciseIndex: 0, historySessionId: null, historyFilter: "all", historyQuery: "", completion: null, updateWaiting: false, builderSelection: [], builderQuery: "", adding: false, assistantFrom: "home", routineId: null, routineFrom: "home" };
+const state = { view: "home", session: null, exerciseIndex: 0, historySessionId: null, historyFilter: "all", historyQuery: "", completion: null, updateWaiting: false, builderSelection: [], builderQuery: "", adding: false, builderFor: null, assistantFrom: "home", routineId: null, routineFrom: "home" };
 
 const uid = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 const capitalize = (text) => text.charAt(0).toLocaleUpperCase("es-CO") + text.slice(1);
@@ -55,8 +57,9 @@ function sideLabel(side, exercise = draft()) {
   const leg = exercise?.category === "legs";
   return side === "left" ? (leg ? "Pierna izquierda" : "Brazo izquierdo") : (leg ? "Pierna derecha" : "Brazo derecho");
 }
-function setDescription(set) {
-  const describe = (part) => `${formatNumber(part.weight)} lb × ${part.reps}${part.completed === false ? " (pendiente)" : ""}`;
+function setDescription(set, bodyweight = false) {
+  const load = (weight) => (!bodyweight ? `${formatNumber(weight)} lb × ` : weight > 0 ? `peso del cuerpo más ${formatNumber(weight)} lb × ` : "peso del cuerpo × ");
+  const describe = (part) => `${load(part.weight)}${part.reps}${part.completed === false ? " (pendiente)" : ""}`;
   return set.sides ? SIDES.map((side) => `${side === "left" ? "Izq." : "Der."} ${describe(set.sides[side])}`).join(" · ") : describe(set);
 }
 function editablePart(index, side) { const set = draft().sets[index]; return side ? set.sides[side] : set; }
@@ -78,11 +81,11 @@ function previousPart(previousSets, index, side) {
   const part = !set ? null : side ? (set.sides ? set.sides[side] : set) : (set.sides ? null : set);
   return countsPart(part) ? part : null;
 }
-function renderSetRows(set, index, previousSets) {
+function renderSetRows(set, index, previousSets, bodyweight = false) {
   const row = (part, side = "") => {
     const previous = previousPart(previousSets, index, side);
     const label = `${side === "right" ? "" : index + 1}${side ? `<small>${side === "left" ? "I" : "D"}</small>` : ""}`;
-    return `<div class="ex-row ${part.completed ? "done" : ""}" role="listitem" data-key="set-${index}-${side || "both"}" data-enter><span class="ex-sweep" aria-hidden="true"></span><span class="ex-n">${label}</span><span class="ex-prev">${previous ? `${formatNumber(previous.weight)} × ${previous.reps}` : "—"}</span>${weightButton(part, index, side)}${repsButton(part, index, side)}<button class="ex-check" data-toggle-set="${index}" ${side ? `data-side="${side}"` : ""} aria-pressed="${part.completed}" aria-label="${part.completed ? "Desmarcar" : "Completar"} serie ${index + 1}${side ? `, ${sideLabel(side)}` : ""}">${checkMark()}</button></div>`;
+    return `<div class="ex-row ${part.completed ? "done" : ""}" role="listitem" data-key="set-${index}-${side || "both"}" data-enter><span class="ex-sweep" aria-hidden="true"></span><span class="ex-n">${label}</span><span class="ex-prev">${previous ? loadText(previous.weight, previous.reps, bodyweight) : "—"}</span>${weightButton(part, index, side)}${repsButton(part, index, side)}<button class="ex-check" data-toggle-set="${index}" ${side ? `data-side="${side}"` : ""} aria-pressed="${part.completed}" aria-label="${part.completed ? "Desmarcar" : "Completar"} serie ${index + 1}${side ? `, ${sideLabel(side)}` : ""}">${checkMark()}</button></div>`;
   };
   return set.sides ? SIDES.map((side) => row(set.sides[side], side)).join("") : row(set);
 }
@@ -135,10 +138,6 @@ function openSessionEditor() {
 }
 function handleSessionClick(event) {
   const action = event.target.closest("[data-action]")?.dataset.action;
-  if (action === "create-custom") {
-    const details = app.querySelector(".custom-exercise"); details.open = true;
-    details.querySelector("input").focus(); details.scrollIntoView({ block: "center", behavior: "smooth" }); return true;
-  }
   if (action === "add-exercises") {
     commitCurrentExercise();
     state.adding = true; state.builderSelection = []; state.builderQuery = ""; state.view = "builder"; persistSession(); render(); return true;
@@ -198,16 +197,22 @@ app.addEventListener("input", (event) => {
   const items = [...app.querySelectorAll("[data-catalog-id]")];
   items.forEach((item) => { item.hidden = !matchesExercise(catalog.find((exercise) => exercise.id === item.dataset.catalogId), state.builderQuery); });
   app.querySelectorAll(".catalog-group").forEach((group) => { group.hidden = ![...group.querySelectorAll("[data-catalog-id]")].some((item) => !item.hidden); group.open = Boolean(state.builderQuery || state.builderOpen?.[group.dataset.group]); group.querySelector("[data-count-label]").hidden = Boolean(state.builderQuery); });
-  app.querySelector("#search-empty").hidden = items.some((item) => !item.hidden);
+  const found = items.some((item) => !item.hidden);
+  app.querySelector("#search-empty").hidden = found;
+  app.querySelector(".frequent-exercises")?.toggleAttribute("hidden", Boolean(state.builderQuery));
+  app.querySelector("[data-custom-label]").textContent = customLabel(!found);
   app.querySelector(".custom-exercise input[name=name]").value = state.builderQuery;
 });
+
+// UX-03: un solo sitio para crear un ejercicio; si la búsqueda no encuentra nada, ofrece crearlo con ese nombre.
+const customLabel = (missing) => (missing && state.builderQuery.trim() ? `Crear «${state.builderQuery.trim()}»` : "Crear ejercicio propio");
 
 function newExerciseDraft(exercise) {
   const previous = storage.getLastExerciseEntry(exercise.id, exercise.name, state.session?.id);
   const sets = previous
     ? entrySets(previous).map(resetSet)
-    : DEFAULT_ENTRY.reps.map((reps) => ({ weight: DEFAULT_ENTRY.weight, reps, completed: false }));
-  return { exerciseId: exercise.id, exercise: exercise.name, muscleGroup: exercise.muscleGroup, category: exercise.category, unilateral: Boolean(sets[0]?.sides), sets, status: "pending", entryId: null };
+    : DEFAULT_ENTRY.reps.map((reps) => ({ weight: isBodyweight(exercise) ? 0 : DEFAULT_ENTRY.weight, reps, completed: false }));
+  return { exerciseId: exercise.id, exercise: exercise.name, muscleGroup: exercise.muscleGroup, category: exercise.category, ...(exercise.bodyweight ? { bodyweight: true } : {}), unilateral: Boolean(sets[0]?.sides), sets, status: "pending", entryId: null };
 }
 
 function persistSession() {
@@ -303,32 +308,43 @@ function renderHome() {
   const today = capitalize(new Intl.DateTimeFormat("es-CO", { weekday: "long", day: "numeric", month: "long" }).format(new Date()));
   const update = state.updateWaiting ? `<button class="ui-banner" data-action="update-app">Hay una versión nueva de Sterk. Toca para actualizar.</button>` : "";
   const sessions = getHistorySessions(), planned = active ? "" : routines.home();
+  // DATA-04: sin un entrenamiento en curso, avisa cuando hay entrenamientos que ninguna copia tiene.
+  const backup = active ? null : backupStatus(sessions, storage.getSettings());
+  const backupNote = backup?.due ? `<div class="ui-group backup-note"><button class="ui-row" data-action="export"><span class="ui-row-icon">${icon("export")}</span><span class="ui-row-main"><strong>Exporta una copia</strong><small>${backup.last ? `${plural(backup.pending, "entrenamiento", "entrenamientos")} sin copia` : `Para no perder tus ${backup.pending} entrenamientos`}</small></span></button><button class="backup-later" data-action="snooze-backup" aria-label="Recordar la copia más adelante">${icon("close")}</button></div>` : "";
   const start = active
     ? `<h2 class="ui-group-header">Entrenamiento en curso</h2><button class="ui-group session-card" data-action="resume"><span class="session-card-top"><span><strong>${escapeHtml(activeLabel)}</strong><small>${current ? `${escapeHtml(current.exercise)} · ${index + 1} de ${active.exercises.length}` : "Sin ejercicios"}</small></span>${timer(active.clockStartedAt || active.startedAt, "num")}</span>${active.exercises.length ? `<span class="session-steps" aria-hidden="true">${active.exercises.map((exercise, position) => `<i class="${position === index ? "now" : exercise.status}" style="--share:${exerciseShare(exercise)}"></i>`).join("")}</span>` : ""}</button><button class="ui-button" data-action="resume">${icon("play")}Continuar entrenamiento</button>`
     : planned || `<button class="ui-button" data-action="new-session">Empezar entrenamiento</button>`;
   const otherActions = active ? `<div class="ui-group ui-group-end"><button class="ui-row ui-row-link" data-action="new-session"><span class="ui-row-icon">${icon("add")}</span><span class="ui-row-main">Empezar otro entrenamiento</span></button><button class="ui-row ui-row-danger" data-action="discard-session"><span class="ui-row-icon">${icon("trash")}</span><span class="ui-row-main">Descartar el entrenamiento en curso</span></button></div>` : "";
-  renderShell(`<section class="screen ui-screen home-screen"><header class="ui-title"><h1>Sterk</h1><p>${today}</p></header>${update}${homeDashboard(sessions, start, active || planned ? 1 : 3)}${otherActions}</section>`, "home");
+  renderShell(`<section class="screen ui-screen home-screen"><header class="ui-title"><h1>Sterk</h1><p>${today}</p></header>${update}${backupNote}${homeDashboard(sessions, start, active || planned ? 1 : 3)}${otherActions}</section>`, "home");
 }
 
 function renderBuilder() {
   const catalog = storage.getExerciseCatalog();
-  const visible = catalog.filter((exercise) => !state.adding || !state.session.exercises.some((item) => item.exerciseId === exercise.id));
+  const target = state.builderFor ? routines.find(state.builderFor.id)?.days[state.builderFor.day] : null;
+  const present = new Set((state.adding ? state.session.exercises : target?.exercises || []).map((item) => item.exerciseId));
+  const visible = catalog.filter((exercise) => !present.has(exercise.id));
   const groups = [...new Set(visible.map((exercise) => exercise.muscleGroup))];
   const selected = selectedExercises();
-  const rows = (items) => items.map((exercise) => {
+  // `source` distingue la fila de la lista completa de la de los más usados, que no ofrece archivar.
+  const rows = (items, source = "catalog") => items.map((exercise) => {
     const isSelected = state.builderSelection.includes(exercise.id);
     const image = EXERCISE_IMAGES[exercise.id];
-    return `<article class="catalog-item ${image ? 'illustrated' : ''} ${isSelected ? 'selected' : ''}" data-key="${escapeHtml(exercise.id)}" data-catalog-id="${escapeHtml(exercise.id)}" ${matchesExercise(exercise, state.builderQuery) ? '' : 'hidden'}><button class="catalog-select" data-select-exercise="${escapeHtml(exercise.id)}" aria-pressed="${isSelected}"><span class="catalog-thumbnail${image ? '' : ' image-pending'}">${image ? `<img src="${image}" alt="" loading="lazy">` : icon('barbell')}</span><span class="catalog-copy"><strong>${escapeHtml(exercise.name)}</strong><small>${escapeHtml(CATEGORY_LABELS[exercise.category])}</small></span>${checkMark()}</button>${exercise.custom ? `<button class="catalog-archive" data-archive-exercise="${escapeHtml(exercise.id)}" aria-label="Archivar ${escapeHtml(exercise.name)}">${icon('archive')}</button>` : ''}</article>`;
+    return `<article class="catalog-item ${image ? 'illustrated' : ''} ${isSelected ? 'selected' : ''}" data-key="${escapeHtml(exercise.id)}" data-${source}-id="${escapeHtml(exercise.id)}" ${matchesExercise(exercise, state.builderQuery) ? '' : 'hidden'}><button class="catalog-select" data-select-exercise="${escapeHtml(exercise.id)}" aria-pressed="${isSelected}"><span class="catalog-thumbnail${image ? '' : ' image-pending'}">${image ? `<img src="${image}" alt="" loading="lazy">` : icon('barbell')}</span><span class="catalog-copy"><strong>${escapeHtml(exercise.name)}</strong><small>${escapeHtml(CATEGORY_LABELS[exercise.category])}</small></span>${checkMark()}</button>${exercise.custom && source === "catalog" ? `<button class="catalog-archive" data-archive-exercise="${escapeHtml(exercise.id)}" aria-label="Archivar ${escapeHtml(exercise.name)}">${icon('archive')}</button>` : ''}</article>`;
   }).join('');
+  // UX-03: primero, los que más se usan. La lista completa sigue debajo, por grupo muscular.
+  const frequent = frequentExercises(storage.getEntries(), 6).map((id) => visible.find((exercise) => exercise.id === id)).filter(Boolean);
+  const often = frequent.length ? `<section class="frequent-exercises" data-key="frequent" ${state.builderQuery ? "hidden" : ""}><div class="ui-group">${rows(frequent, "frequent")}</div><h2 class="ui-group-header">Todos los ejercicios</h2></section>` : "";
+  const missing = !visible.some((exercise) => matchesExercise(exercise, state.builderQuery));
+  const adding = state.adding || Boolean(target), back = target ? "Rutina" : state.adding ? "Entrenamiento" : "Inicio";
   const group = (id) => {
     const items = visible.filter((exercise) => exercise.muscleGroup === id);
     const chosen = items.filter((exercise) => state.builderSelection.includes(exercise.id)).length;
     return `<details class="catalog-group" data-key="${escapeHtml(id)}" data-group="${escapeHtml(id)}" ${state.builderQuery || state.builderOpen?.[id] ? 'open' : ''} ${items.some((exercise) => matchesExercise(exercise, state.builderQuery)) ? '' : 'hidden'}><summary><strong>${escapeHtml(MUSCLE_GROUPS[id] || id)}</strong><span data-count-label ${state.builderQuery ? 'hidden' : ''}>${chosen ? `${chosen} de ${items.length}` : plural(items.length, 'ejercicio', 'ejercicios')}</span>${icon('down')}</summary><div class="ui-fold"><div class="ui-fold-in">${rows(items)}</div></div></details>`;
   };
-  renderShell(`<section class="screen ui-screen builder-screen"><nav class="ui-nav"><button class="ui-back" data-action="cancel-builder">${icon('left')}<span>${state.adding ? 'Entrenamiento' : 'Inicio'}</span></button></nav><header class="ui-title"><h1>${state.adding ? 'Añadir ejercicios' : 'Nuevo entrenamiento'}</h1></header>${state.adding ? "" : routines.builder()}<label class="ui-search"><span class="visually-hidden">Buscar ejercicio</span>${icon('search')}<input id="exercise-search" type="search" placeholder="Buscar en español o inglés" value="${escapeHtml(state.builderQuery)}" autocomplete="off"></label>
-  <div class="ui-group grouped-catalog"><p class="ui-empty" id="search-empty" ${visible.some((exercise) => matchesExercise(exercise, state.builderQuery)) ? 'hidden' : ''}>No hay ningún ejercicio con ese nombre. <button class="ui-link" data-action="create-custom">Crear ejercicio</button></p>${groups.map(group).join('')}</div>
-  <details class="ui-group custom-exercise"><summary>${icon('add')}Crear ejercicio propio</summary><div class="ui-fold"><div class="ui-fold-in"><form id="custom-exercise-form"><label>Nombre<input name="name" required maxlength="50" autocomplete="off" value="${escapeHtml(state.builderQuery)}"></label><label>Grupo muscular<select name="muscleGroup">${Object.entries(MUSCLE_GROUPS).map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label><label>Categoría<select name="category">${CATEGORY_ORDER.map((id) => `<option value="${id}">${CATEGORY_LABELS[id]}</option>`).join('')}</select></label><button class="ui-pill" type="submit">Guardar ejercicio</button></form></div></div></details>
-  <footer class="ui-dock ${selected.length ? '' : 'out'}" ${selected.length ? '' : 'inert'}><button class="ui-dock-side" data-action="show-selection" aria-haspopup="dialog"><span><span class="num" data-roll>${selected.length}</span> ${selected.length === 1 ? 'ejercicio' : 'ejercicios'}</span>${icon('up')}</button><button class="ui-dock-main" data-action="start-session">${state.adding ? 'Añadir' : 'Empezar'}</button></footer></section>`);
+  renderShell(`<section class="screen ui-screen builder-screen"><nav class="ui-nav"><button class="ui-back" data-action="cancel-builder">${icon('left')}<span>${back}</span></button></nav><header class="ui-title"><h1>${adding ? 'Añadir ejercicios' : 'Nuevo entrenamiento'}</h1>${target ? `<p>${escapeHtml(target.name)}</p>` : ""}</header>${adding ? "" : routines.builder()}<label class="ui-search"><span class="visually-hidden">Buscar ejercicio</span>${icon('search')}<input id="exercise-search" type="search" placeholder="Buscar en español o inglés" value="${escapeHtml(state.builderQuery)}" autocomplete="off"></label>
+  ${often}<div class="ui-group grouped-catalog"><p class="ui-empty" id="search-empty" ${missing ? '' : 'hidden'}>No hay ningún ejercicio con ese nombre.</p>${groups.map(group).join('')}</div>
+  <details class="ui-group custom-exercise"><summary>${icon('add')}<span data-custom-label>${escapeHtml(customLabel(missing))}</span></summary><div class="ui-fold"><div class="ui-fold-in"><form id="custom-exercise-form"><label>Nombre<input name="name" required maxlength="50" autocomplete="off" value="${escapeHtml(state.builderQuery)}"></label><label>Grupo muscular<select name="muscleGroup">${Object.entries(MUSCLE_GROUPS).map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label><label>Categoría<select name="category">${CATEGORY_ORDER.map((id) => `<option value="${id}">${CATEGORY_LABELS[id]}</option>`).join('')}</select></label><label class="ui-switch"><span><strong>Con el peso del cuerpo</strong><small>El peso que anotes será solo el añadido.</small></span><input type="checkbox" name="bodyweight"></label><button class="ui-pill" type="submit">Guardar ejercicio</button></form></div></div></details>
+  <footer class="ui-dock ${selected.length ? '' : 'out'}" ${selected.length ? '' : 'inert'}><button class="ui-dock-side" data-action="show-selection" aria-haspopup="dialog"><span><span class="num" data-roll>${selected.length}</span> ${selected.length === 1 ? 'ejercicio' : 'ejercicios'}</span>${icon('up')}</button><button class="ui-dock-main" data-action="start-session">${adding ? 'Añadir' : 'Empezar'}</button></footer></section>`);
 }
 
 // Lo elegido se ordena y se quita desde una hoja, sin empujar el catálogo hacia abajo.
@@ -338,7 +354,7 @@ function openSelection() {
   dialog.setAttribute("aria-label", "Tu selección");
   const draw = () => {
     const selected = selectedExercises();
-    dialog.innerHTML = `<h2 tabindex="-1" autofocus>Tu selección</h2><div class="sheet-scroll ui-group" data-scroll>${selected.map((exercise, index) => `<div class="selected-row" data-key="${escapeHtml(exercise.id)}"><span class="num">${index + 1}</span><strong>${escapeHtml(exercise.name)}</strong><button data-move-exercise="${index}" data-direction="-1" ${index === 0 ? 'disabled' : ''} aria-label="Subir ${escapeHtml(exercise.name)}">${icon('up')}</button><button data-move-exercise="${index}" data-direction="1" ${index === selected.length - 1 ? 'disabled' : ''} aria-label="Bajar ${escapeHtml(exercise.name)}">${icon('down')}</button><button data-remove-exercise="${escapeHtml(exercise.id)}" aria-label="Quitar ${escapeHtml(exercise.name)}">${icon('close')}</button></div>`).join('')}</div><button class="ui-button" data-action="start-session">${state.adding ? 'Añadir al entrenamiento' : 'Empezar entrenamiento'}</button><button class="ui-button-plain" data-close>Seguir eligiendo</button>`;
+    dialog.innerHTML = `<h2 tabindex="-1" autofocus>Tu selección</h2><div class="sheet-scroll ui-group" data-scroll>${selected.map((exercise, index) => `<div class="selected-row" data-key="${escapeHtml(exercise.id)}"><span class="num">${index + 1}</span><strong>${escapeHtml(exercise.name)}</strong><button data-move-exercise="${index}" data-direction="-1" ${index === 0 ? 'disabled' : ''} aria-label="Subir ${escapeHtml(exercise.name)}">${icon('up')}</button><button data-move-exercise="${index}" data-direction="1" ${index === selected.length - 1 ? 'disabled' : ''} aria-label="Bajar ${escapeHtml(exercise.name)}">${icon('down')}</button><button data-remove-exercise="${escapeHtml(exercise.id)}" aria-label="Quitar ${escapeHtml(exercise.name)}">${icon('close')}</button></div>`).join('')}</div><button class="ui-button" data-action="start-session">${state.builderFor ? 'Añadir a la rutina' : state.adding ? 'Añadir al entrenamiento' : 'Empezar entrenamiento'}</button><button class="ui-button-plain" data-close>Seguir eligiendo</button>`;
   };
   dialog.addEventListener("click", (event) => {
     if (event.target.closest("[data-close]")) return dialog.close();
@@ -354,11 +370,12 @@ function openSelection() {
 // UX-02: pantalla de ejercicio con aspecto de lista de iOS (docs/design-principles.md).
 // Series contadas de una entrada en una línea: el peso no se repite si no cambia («185 × 11, 9, 8 · 190 × 6»).
 function setsLine(entry) {
+  const bodyweight = isBodyweight(entry);
   const line = (items) => items.filter(countsPart).reduce((groups, part) => {
     const last = groups.at(-1);
     if (last?.weight === part.weight) last.reps.push(part.reps); else groups.push({ weight: part.weight, reps: [part.reps] });
     return groups;
-  }, []).map(({ weight, reps }) => `${formatNumber(weight)} × ${reps.join(", ")}`).join(" · ");
+  }, []).map(({ weight, reps }) => loadText(weight, reps.join(", "), bodyweight)).join(" · ");
   const sets = entrySets(entry), sided = sets.filter((set) => set.sides);
   const whole = line(sets.filter((set) => !set.sides));
   return [whole, ...SIDES.map((side) => { const text = line(sided.map((set) => set.sides[side])); return text && `${side === "left" ? "I" : "D"} ${text}`; })].filter(Boolean).join(" · ");
@@ -390,7 +407,7 @@ function renderExercise() {
   const raise = current.target?.raise ? `<p class="ex-raise">${icon("trend")}<span>${formatNumber(current.target.raise)} lb más: la última vez completaste todas las series.</span></p>` : "";
   const before = exercises[index - 1], after = exercises[index + 1];
   const dateLabel = inputDate(state.session.startedAt) === todayInputDate() ? "" : `${formatDate(state.session.startedAt)} · `;
-  renderShell(`<section class="screen exercise-screen ex"><header class="ex-nav"><button class="ex-back" data-action="leave-session" aria-label="Volver al inicio">${icon("left")}<span>${escapeHtml(categoryLabel(uniqueCategories(exercises)))}</span></button><span class="ex-clock">${dateLabel}<span data-roll>${index + 1}</span> de ${exercises.length} · ${timer(state.session.clockStartedAt || state.session.startedAt, "num")}</span><span class="ex-actions">${assistant.active() ? `<button class="ex-more" data-view="assistant" aria-label="Preguntar al asistente">${icon("chat", true)}</button>` : ""}<button class="ex-more" data-action="exercise-menu" aria-label="Opciones del entrenamiento" aria-haspopup="dialog">${icon("more")}</button></span></header><nav class="ex-steps" aria-label="Ejercicios del entrenamiento">${steps}</nav><div class="ex-body" data-key="exercise-${index}-${escapeHtml(current.exerciseId)}"><div class="ex-heading"><h1>${escapeHtml(current.exercise)}</h1><p>${details.join(" · ")}</p>${raise}</div>${techniqueRow(current)}<div class="ex-cols" aria-hidden="true"><span>Serie</span><span>Anterior</span><span>lb</span><span>Reps</span><span></span></div><div class="ex-group ${current.status === "skipped" ? "skipped" : ""}" role="list" aria-label="Series">${current.sets.map((set, position) => renderSetRows(set, position, previousSets)).join("")}<button class="ex-add" data-key="add-set" data-action="add-set">${icon("plus")}<span>Añadir serie</span></button></div><p class="ex-note" id="weight-help">Desliza un número para ajustarlo o tócalo para escribir.</p>${pastSessions(history)}</div><footer class="ui-dock ex-bar">${before ? `<button class="ui-dock-side ex-bar-prev" data-action="previous">${icon("left")}<span>${escapeHtml(before.exercise)}</span></button>` : ""}${after ? `<button class="ui-dock-main ex-bar-next" data-action="next"><span>${escapeHtml(after.exercise)}</span>${icon("right")}</button>` : `<button class="ui-dock-main ex-bar-next" data-action="finish-session"><span>Finalizar</span></button>`}</footer></section>`);
+  renderShell(`<section class="screen exercise-screen ex"><header class="ex-nav"><button class="ex-back" data-action="leave-session" aria-label="Volver al inicio">${icon("left")}<span>${escapeHtml(categoryLabel(uniqueCategories(exercises)))}</span></button><span class="ex-clock">${dateLabel}<span data-roll>${index + 1}</span> de ${exercises.length} · ${timer(state.session.clockStartedAt || state.session.startedAt, "num")}</span><span class="ex-actions">${assistant.active() ? `<button class="ex-more" data-view="assistant" aria-label="Preguntar al asistente">${icon("chat", true)}</button>` : ""}<button class="ex-more" data-action="exercise-menu" aria-label="Opciones del entrenamiento" aria-haspopup="dialog">${icon("more")}</button></span></header><nav class="ex-steps" aria-label="Ejercicios del entrenamiento">${steps}</nav><div class="ex-body" data-key="exercise-${index}-${escapeHtml(current.exerciseId)}"><div class="ex-heading"><h1>${escapeHtml(current.exercise)}</h1><p>${details.join(" · ")}</p>${raise}</div>${techniqueRow(current)}<div class="ex-cols" aria-hidden="true"><span>Serie</span><span>Anterior</span><span>${isBodyweight(current) ? "+ lb" : "lb"}</span><span>Reps</span><span></span></div><div class="ex-group ${current.status === "skipped" ? "skipped" : ""}" role="list" aria-label="Series">${current.sets.map((set, position) => renderSetRows(set, position, previousSets, isBodyweight(current))).join("")}<button class="ex-add" data-key="add-set" data-action="add-set">${icon("plus")}<span>Añadir serie</span></button></div><p class="ex-note" id="weight-help">Desliza un número para ajustarlo o tócalo para escribir.</p>${pastSessions(history)}</div><footer class="ui-dock ex-bar">${before ? `<button class="ui-dock-side ex-bar-prev" data-action="previous">${icon("left")}<span>${escapeHtml(before.exercise)}</span></button>` : ""}${after ? `<button class="ui-dock-main ex-bar-next" data-action="next"><span>${escapeHtml(after.exercise)}</span>${icon("right")}</button>` : `<button class="ui-dock-main ex-bar-next" data-action="finish-session"><span>Finalizar</span></button>`}</footer></section>`);
   mountTechnique();
 }
 
@@ -468,7 +485,7 @@ function registerExercise(current = draft()) {
   const previousEntry = current.entryId ? storage.getEntries().find((entry) => entry.id === current.entryId) : null;
   const recordedAt = previousEntry?.recordedAt || dateTimeOnWorkoutDate(now, state.session.startedAt);
   const recordedDate = new Date(recordedAt);
-  const entry = { id: current.entryId || uid(), sessionId: state.session.id, recordedAt, date: recordedDate.toLocaleDateString("es-CO"), time: recordedDate.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" }), exerciseId: current.exerciseId, exercise: current.exercise, muscleGroup: current.muscleGroup, category: current.category, unilateral: current.unilateral, sets, trackingMode: "set" };
+  const entry = { id: current.entryId || uid(), sessionId: state.session.id, recordedAt, date: recordedDate.toLocaleDateString("es-CO"), time: recordedDate.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" }), exerciseId: current.exerciseId, exercise: current.exercise, muscleGroup: current.muscleGroup, category: current.category, ...(current.bodyweight ? { bodyweight: true } : {}), unilateral: current.unilateral, sets, trackingMode: "set" };
   storage.saveWorkoutEntry(entry);
   current.sets = sets;
   current.entryId = entry.id;
@@ -504,24 +521,29 @@ function completeSession() {
   const summary = { id: state.session.id, categoryTags, categoryLabel: label, startedAt: state.session.startedAt, endedAt: endedAt.toISOString(), durationSeconds, durationMinutes: Math.max(1, Math.round(durationSeconds / 60)), ...entryTotals(entries), skippedCount: state.session.exercises.filter((item) => item.status === "skipped").length, ...(state.session.plan ? { plan: state.session.plan } : {}) };
   const key = categoryKey(categoryTags);
   const previousSession = storage.getCompletedSessions().filter((item) => categoryKey(item.categoryTags || [item.routineId].filter(Boolean)) === key && new Date(item.startedAt) < new Date(summary.startedAt)).sort((a, b) => new Date(a.startedAt) - new Date(b.startedAt)).at(-1) || null;
-  const previous = previousSession && { ...previousSession, ...sessionTotals(previousSession, storage.getEntries().filter((entry) => entry.sessionId === previousSession.id)) };
+  // MET-03: el volumen se compara solo en los ejercicios que están en los dos entrenamientos, y cada ejercicio, con su última vez.
+  const all = storage.getEntries(), startedAt = new Date(summary.startedAt);
+  const shared = previousSession && sharedVolume(entries, all.filter((entry) => entry.sessionId === previousSession.id));
+  const exercises = compareEntries(entries, all.filter((entry) => entry.sessionId !== summary.id && new Date(entry.recordedAt) < startedAt));
   storage.saveCompletedSession(summary);
   storage.clearActiveSession();
-  state.completion = { summary, previous };
+  state.completion = { summary, repeated: Boolean(previousSession), shared, exercises };
   state.view = "complete";
   render();
 }
 
 function renderComplete() {
-  const { summary, previous } = state.completion;
-  const difference = previous ? summary.volume - previous.volume : null;
+  const { summary, repeated, shared, exercises } = state.completion;
+  const difference = shared && shared.now - shared.before;
   const label = summary.categoryLabel || "Entrenamiento";
   const stats = [["barbell", "Ejercicios", formatTotal(summary.exerciseCount)], ["stack", "Series", formatTotal(summary.setCount)], ["repeat", "Repeticiones", formatTotal(summary.repCount)], ["timer", "Duración", formatDuration(summary.durationSeconds)], ...(summary.skippedCount ? [["skip", "Omitidos", formatTotal(summary.skippedCount)]] : [])];
-  const top = Math.max(summary.volume, previous?.volume || 0, 1);
-  const comparison = difference === null
+  const top = Math.max(shared?.now || 0, shared?.before || 0, 1);
+  const comparison = !repeated
     ? `<p class="complete-delta">Es tu primer entrenamiento de ${escapeHtml(label)}.</p>`
-    : `<div class="complete-compare"><span class="today">Hoy</span><i class="today" style="--share:${summary.volume / top}"></i><strong class="num today">${formatTotal(summary.volume)}</strong><span>Anterior</span><i style="--share:${previous.volume / top}"></i><strong class="num">${formatTotal(previous.volume)}</strong></div><p class="complete-delta">${difference >= 0 ? icon("trend") : ""}<span><strong class="num">${difference >= 0 ? "+" : "−"}${formatTotal(Math.abs(difference))} lb</strong> frente a tu anterior entrenamiento de ${escapeHtml(label)}</span></p>`;
-  renderShell(`<section class="screen ui-screen complete-screen"><div class="complete-mark">${checkMark()}</div><header class="ui-title ui-title-center"><h1>Entrenamiento guardado</h1><p>${escapeHtml(label)} · ${formatDate(summary.startedAt)}</p></header><div class="ui-group ui-pad complete-hero"><span class="chart-label">Volumen</span><strong class="chart-hero num"><span data-count="${summary.volume}">${formatTotal(summary.volume)}</span> <small>lb</small></strong>${comparison}</div><div class="ui-group">${stats.map(([name, title, value]) => `<div class="ui-row" data-sequence><span class="ui-row-lead">${icon(name)}${title}</span><span class="ui-value num">${value}</span></div>`).join("")}</div>${assistant.active() ? `<div class="ui-group ui-group-gap" data-sequence><button class="ui-row ui-row-link" data-assistant-ask="Analiza el entrenamiento que acabo de terminar. ¿Qué hago distinto la próxima vez?"><span class="ui-row-icon">${icon("chat", true)}</span><span class="ui-row-main">Analizar con el asistente</span></button></div>` : ""}<button class="ui-button" data-action="home" data-sequence>Volver al inicio</button></section>`);
+    : !shared || !(shared.now + shared.before)
+      ? `<p class="complete-delta">${shared ? "Sin peso que comparar con" : "No repites ningún ejercicio de"} tu anterior entrenamiento de ${escapeHtml(label)}.</p>`
+      : `<div class="complete-compare"><span class="today">Hoy</span><i class="today" style="--share:${shared.now / top}"></i><strong class="num today">${formatTotal(shared.now)}</strong><span>Anterior</span><i style="--share:${shared.before / top}"></i><strong class="num">${formatTotal(shared.before)}</strong></div><p class="complete-delta">${difference > 0 ? icon("trend") : ""}<span><strong class="num">${difference ? `${difference > 0 ? "+" : "−"}${formatTotal(Math.abs(difference))} lb` : "Mismo volumen"}</strong> en ${shared.exercises === 1 ? "el ejercicio que repites" : `los ${shared.exercises} ejercicios que repites`} de tu anterior entrenamiento de ${escapeHtml(label)}</span></p>`;
+  renderShell(`<section class="screen ui-screen complete-screen"><div class="complete-mark">${checkMark()}</div><header class="ui-title ui-title-center"><h1>Entrenamiento guardado</h1><p>${escapeHtml(label)} · ${formatDate(summary.startedAt)}</p></header><div class="ui-group ui-pad complete-hero"><span class="chart-label">Volumen</span><strong class="chart-hero num"><span data-count="${summary.volume}">${formatTotal(summary.volume)}</span> <small>lb</small></strong>${comparison}</div>${comparisonList(exercises)}<div class="ui-group ui-group-gap">${stats.map(([name, title, value]) => `<div class="ui-row" data-sequence><span class="ui-row-lead">${icon(name)}${title}</span><span class="ui-value num">${value}</span></div>`).join("")}</div>${assistant.active() ? `<div class="ui-group ui-group-gap" data-sequence><button class="ui-row ui-row-link" data-assistant-ask="Analiza el entrenamiento que acabo de terminar. ¿Qué hago distinto la próxima vez?"><span class="ui-row-icon">${icon("chat", true)}</span><span class="ui-row-main">Analizar con el asistente</span></button></div>` : ""}<button class="ui-button" data-action="home" data-sequence>Volver al inicio</button></section>`);
   if (renderedView !== state.view) playSummary(app);
 }
 
@@ -530,17 +552,8 @@ function sessionMetadata(session, entries) {
   return { categoryTags, label: session.categoryLabel || categoryLabel(categoryTags) || session.routine || "Entrenamiento" };
 }
 
-// HIST-03: totales de un grupo de entradas. Las sesiones finalizadas con el formato antiguo
-// (routineId y durationMinutes) no guardan estos campos; se calculan al mostrarlas, sin escribirlos.
-function entryTotals(entries) {
-  return {
-    exerciseCount: entries.length,
-    setCount: entries.reduce((sum, entry) => sum + entry.sets.filter(countsSet).length, 0),
-    repCount: entries.reduce((sum, entry) => sum + entry.sets.reduce((total, set) => total + setReps(set), 0), 0),
-    volume: entries.reduce((sum, entry) => sum + entry.volume, 0),
-  };
-}
-
+// HIST-03: las sesiones finalizadas con el formato antiguo (routineId y durationMinutes) no guardan
+// los totales; se calculan al mostrarlas con entryTotals, sin escribirlos.
 // MET-01: las series se cuentan siempre de las entradas, porque hasta 1.9.2 el total guardado incluía las de
 // 0 repeticiones (y el setCount de cada entrada las sigue incluyendo). Los datos guardados no se modifican;
 // los demás totales no cambian con esa regla y conservan el valor guardado.
@@ -594,17 +607,49 @@ function renderHistoryDetail() {
   const when = capitalize(new Intl.DateTimeFormat("es-CO", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date(session.startedAt)));
   const figures = [...(session.durationSeconds ? [[formatDuration(session.durationSeconds), "Duración"]] : []), [formatTotal(session.volume), "Volumen · lb"], [formatTotal(session.setCount), "Series"]];
   // UI-05: las series van en columnas, no una por fila; a partir de cuatro pasan a otra línea.
-  const cell = (set, index) => `<div role="listitem" aria-label="Serie ${index + 1}, ${setDescription(set)}">${parts(set).map((part, side) => `<strong class="num${countsPart(part) ? "" : " off"}">${set.sides ? `<small>${side ? "D" : "I"}</small>` : ""}${formatNumber(part.weight)} × ${part.reps}</strong>`).join("")}<span>${set.completed === false && !parts(set).some((part) => part.completed) ? "Pendiente" : `Serie ${index + 1}`}</span></div>`;
-  const exercise = (entry) => `<h2 class="ui-group-header"><span>${escapeHtml(entry.exercise)} · ${escapeHtml(MUSCLE_GROUPS[entry.muscleGroup] || entry.muscleGroup)}</span><span class="num">${formatTotal(entry.volume)} lb</span></h2><div class="ui-group sets-grid" role="list" style="--cols:${entry.sets.length === 4 ? 2 : Math.min(3, entry.sets.length)}">${entry.sets.map(cell).join("")}</div>`;
-  renderShell(`<section class="screen ui-screen history-detail-screen"><nav class="ui-nav"><button class="ui-back" data-view="history">${icon("left")}<span>Historial</span></button></nav><header class="ui-title"><h1>${escapeHtml(session.label)}</h1><p>${when} · ${formatTime(session.startedAt)}</p></header>${metricsRow(figures)}${entries.map(exercise).join("")}<h2 class="ui-group-header">Fecha del entrenamiento</h2><form id="history-date-form" class="ui-group"><div class="ui-row"><label for="history-date" class="visually-hidden">Fecha del entrenamiento</label><input id="history-date" name="date" type="date" value="${inputDate(session.startedAt)}" max="${todayInputDate()}" required><button class="ui-pill" type="submit">Guardar</button></div></form><p class="ui-group-footer">Cámbiala si registraste este entrenamiento otro día. La duración no cambia.</p><div class="ui-group ui-group-end"><button class="ui-row ui-row-danger" data-action="delete-session"><span class="ui-row-icon">${icon("trash")}</span><span class="ui-row-main">Eliminar entrenamiento</span></button></div></section>`, "history");
+  const cell = (bodyweight) => (set, index) => `<div role="listitem" aria-label="Serie ${index + 1}, ${setDescription(set, bodyweight)}">${parts(set).map((part, side) => `<strong class="num${countsPart(part) ? "" : " off"}">${set.sides ? `<small>${side ? "D" : "I"}</small>` : ""}${loadText(part.weight, part.reps, bodyweight)}</strong>`).join("")}<span>${set.completed === false && !parts(set).some((part) => part.completed) ? "Pendiente" : `Serie ${index + 1}`}</span></div>`;
+  const exercise = (entry) => `<h2 class="ui-group-header"><span>${escapeHtml(entry.exercise)} · ${escapeHtml(MUSCLE_GROUPS[entry.muscleGroup] || entry.muscleGroup)}</span><span class="ui-header-end">${entry.volume ? `<span class="num">${formatTotal(entry.volume)} lb</span>` : ""}${entry.id == null ? "" : `<button class="ui-link ui-header-action" data-edit-entry="${escapeHtml(entry.id)}" aria-label="Corregir ${escapeHtml(entry.exercise)}">Corregir</button>`}</span></h2><div class="ui-group sets-grid" role="list" style="--cols:${entry.sets.length === 4 ? 2 : Math.min(3, entry.sets.length)}">${entry.sets.map(cell(isBodyweight(entry))).join("")}</div>`;
+  renderShell(`<section class="screen ui-screen history-detail-screen"><nav class="ui-nav"><button class="ui-back" data-view="history">${icon("left")}<span>Historial</span></button></nav><header class="ui-title"><h1>${escapeHtml(session.label)}</h1><p>${when} · ${formatTime(session.startedAt)}</p></header>${metricsRow(figures)}<button class="ui-button" data-action="repeat-session">${icon("repeat")}Repetir entrenamiento</button>${entries.map(exercise).join("")}<h2 class="ui-group-header">Fecha del entrenamiento</h2><form id="history-date-form" class="ui-group"><div class="ui-row"><label for="history-date" class="visually-hidden">Fecha del entrenamiento</label><input id="history-date" name="date" type="date" value="${inputDate(session.startedAt)}" max="${todayInputDate()}" required><button class="ui-pill" type="submit">Guardar</button></div></form><p class="ui-group-footer">Cámbiala si registraste este entrenamiento otro día. La duración no cambia.</p><div class="ui-group ui-group-end"><button class="ui-row ui-row-link" data-action="save-as-routine"><span class="ui-row-icon">${icon("stack")}</span><span class="ui-row-main">Guardar como rutina</span></button><button class="ui-row ui-row-danger" data-action="delete-session"><span class="ui-row-icon">${icon("trash")}</span><span class="ui-row-main">Eliminar entrenamiento</span></button></div></section>`, "history");
+}
+
+const historySession = () => getHistorySessions().find((item) => item.id === state.historySessionId);
+const inOrder = (entries) => [...entries].sort((a, b) => new Date(a.recordedAt) - new Date(b.recordedAt));
+
+// HIST-01: el resto de la app (récords, gráficas, «Anterior») se calcula de los registros, así que se corrige sola.
+function editHistoryEntry(id) {
+  const session = historySession(), entry = session?.entries.find((item) => String(item.id) === id);
+  if (!entry) return;
+  const change = (sets, message) => {
+    try { storage.updateHistoryEntry(entry.id, sets); } catch (error) { return notice(error.message, "No se guardó el cambio"); }
+    if (!historySession()) state.view = "history";
+    render(); showToast(message);
+  };
+  openHistoryEditor({ entry, last: session.entries.length === 1, onSave: (sets) => change(sets, "Entrenamiento corregido"), onRemove: () => change(null, session.entries.length === 1 ? "Entrenamiento eliminado" : "Ejercicio quitado") });
+}
+
+// UX-01: repetir un entrenamiento empieza otro con los mismos ejercicios y los últimos valores de cada uno, sin nada marcado.
+function repeatSession() {
+  const session = historySession(), seen = new Set();
+  const exercises = session ? inOrder(session.entries).filter((entry) => !seen.has(entry.exerciseId) && seen.add(entry.exerciseId)) : [];
+  if (exercises.length) beginSession(() => exercises.map((entry) => newExerciseDraft({ ...entry, id: entry.exerciseId, name: entry.exercise })));
+}
+
+// UX-01: el catálogo del constructor sirve también para elegir los ejercicios de un día de una rutina.
+function openRoutineCatalog(id, day) {
+  Object.assign(state, { builderFor: { id, day }, adding: false, builderSelection: [], builderQuery: "", view: "builder" });
+  render("push");
+}
+function closeRoutineCatalog() {
+  Object.assign(state, { builderFor: null, builderSelection: [], builderQuery: "", view: "routine" });
+  render("pop");
 }
 
 function renderSettings() {
-  renderShell(`<section class="screen ui-screen settings-screen">${settingsDashboard(getHistorySessions(), storage.getExerciseCatalog().filter((exercise) => exercise.custom).length, state.snapshots, assistant.settings(), storage.getRoutines().length)}</section>`, "settings");
+  renderShell(`<section class="screen ui-screen settings-screen">${settingsDashboard(getHistorySessions(), storage.getExerciseCatalog().filter((exercise) => exercise.custom).length, state.snapshots, assistant.settings(), storage.getRoutines().length, backupStatus(getHistorySessions(), storage.getSettings()))}</section>`, "settings");
 }
 
 // UX-01 e IA-01: las rutinas funcionan sin el asistente; el asistente las crea y las cambia, siempre con un toque de la persona.
-const routines = createRoutines({ storage, state, render, showToast, getSessions: getHistorySessions, begin: beginSession, ask, uid, askAssistant: (text) => assistant.open(text), canAsk: () => assistant.active() });
+const routines = createRoutines({ storage, state, render, showToast, getSessions: getHistorySessions, begin: beginSession, ask, uid, askAssistant: (text) => assistant.open(text), canAsk: () => assistant.active(), openCatalog: openRoutineCatalog });
 const assistant = createAssistant({ app, storage, state, render, showToast, getSessions: getHistorySessions, routines, showSession: updateSession });
 function renderAssistant() {
   if (!assistant.active()) { state.view = "home"; return render(); }
@@ -686,7 +731,7 @@ function openProgressInfo() {
 }
 
 // UI-01: al cambiar de vista (también al empezar la sesión) se vuelve arriba; los renderizados dentro de una misma vista conservan la posición.
-let renderedView = null;
+let renderedView = null, renderedPlace = null;
 function draw() {
   if (state.view === "progress") renderProgress();
   if (state.view === "home") renderHome();
@@ -698,7 +743,23 @@ function draw() {
   if (state.view === "settings") renderSettings();
   if (state.view === "assistant") renderAssistant();
   if (state.view === "routine") renderRoutine();
-  if (state.view !== renderedView) { renderedView = state.view; window.scrollTo(0, 0); if (state.view === "assistant") assistant.showLatest(); }
+  const place = state.view === "exercise" ? `exercise-${state.exerciseIndex}` : state.view, moved = renderedPlace !== null && place !== renderedPlace;
+  renderedPlace = place;
+  if (state.view !== renderedView) {
+    renderedView = state.view; window.scrollTo(0, 0);
+    if (state.view === "assistant") return assistant.showLatest();
+  }
+  if (moved) focusHeading();
+}
+// A11Y-01: el botón que se tocó ya no existe en la pantalla nueva; sin esto, VoiceOver se queda sin sitio. El título anuncia dónde se está,
+// también al pasar solo al siguiente ejercicio.
+function focusHeading() {
+  // Una hoja que se está cerrando devuelve el foco al botón que la abrió, que ya no existe: se espera a que termine.
+  const dialog = document.querySelector("dialog[open]");
+  if (dialog) { dialog.addEventListener("close", focusHeading, { once: true }); return; }
+  const heading = app.querySelector("h1");
+  heading?.setAttribute("tabindex", "-1");
+  heading?.focus({ preventScroll: true });
 }
 // UI-03: cambiar de vista se anima si el navegador lo permite; dentro de la misma vista solo se actualiza lo que cambió.
 function render(kind) { transition(kind || transitionKind(renderedView, state.view), draw); }
@@ -723,17 +784,18 @@ function goToExercise(index) {
   if (direction && sameView) slideIn(app.querySelector(".ex-body"), direction);
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
-function exportData() {
-  const blob = new Blob([JSON.stringify(storage.exportData(), null, 2)], { type: "application/json" });
-  const link = document.createElement("a");
-  const url = URL.createObjectURL(blob);
-  link.href = url;
-  link.download = `sterk-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  showToast("Respaldo exportado");
+// DATA-04: anota la fecha de la copia. Si las preferencias no se pueden leer o escribir, la copia ya está hecha y vale igual.
+function noteBackup(date) {
+  const time = new Date(date || NaN).getTime();
+  if (Number.isNaN(time)) return;
+  try { storage.saveSettings({ lastBackupAt: new Date(Math.min(time, Date.now())).toISOString(), backupSnoozedAt: null }); } catch { /* solo se pierde el recordatorio */ }
+}
+async function exportData() {
+  const data = storage.exportData(), result = await deliverBackup(data);
+  if (result === "cancelled") return;
+  noteBackup(data.exportedAt);
+  if (state.view === "home" || state.view === "settings") render();
+  showToast(result === "shared" ? "Copia compartida" : "Copia exportada");
 }
 
 app.addEventListener("submit", (event) => {
@@ -755,7 +817,7 @@ app.addEventListener("submit", (event) => {
   const name = String(data.get("name") || "").trim();
   if (!name) return;
   try {
-    const exercise = { id: `custom-${uid()}`, name, muscleGroup: data.get("muscleGroup"), category: data.get("category") };
+    const exercise = { id: `custom-${uid()}`, name, muscleGroup: data.get("muscleGroup"), category: data.get("category"), ...(data.get("bodyweight") ? { bodyweight: true } : {}) };
     storage.saveCustomExercise(exercise);
     state.builderSelection.push(exercise.id);
     state.builderQuery = "";
@@ -807,6 +869,8 @@ function handleClick(event) {
   if (moveButton) { const from = Number(moveButton.dataset.moveExercise); const to = from + Number(moveButton.dataset.direction); if (to >= 0 && to < state.builderSelection.length) [state.builderSelection[from], state.builderSelection[to]] = [state.builderSelection[to], state.builderSelection[from]]; return render(); }
   const historyButton = event.target.closest("[data-history-session]");
   if (historyButton) { state.historySessionId = historyButton.dataset.historySession; state.view = "history-detail"; return render(); }
+  const entryButton = event.target.closest("[data-edit-entry]");
+  if (entryButton) return editHistoryEntry(entryButton.dataset.editEntry);
   if (handleSessionClick(event)) return;
   const setButton = event.target.closest("[data-toggle-set]");
   if (setButton) {
@@ -831,10 +895,16 @@ function handleClick(event) {
   if (action === "progress-picker") openProgressPicker();
   if (action === "show-selection") openSelection();
   if (action === "new-session") {
-    replaceSession(() => { state.adding = false; state.builderQuery = ""; state.builderSelection = []; state.view = "builder"; render(); });
+    replaceSession(() => { state.adding = false; state.builderFor = null; state.builderQuery = ""; state.builderSelection = []; state.view = "builder"; render(); });
   }
-  if (action === "cancel-builder") { if (state.adding) { state.adding = false; state.view = "exercise"; render(); } else goHome(); }
-  if (action === "start-session") { if (state.adding) { const selected = selectedExercises(); if (!selected.length) return; const first = state.session.exercises.length; state.session.exercises.push(...selected.map(newExerciseDraft)); state.adding = false; state.view = "exercise"; goToExercise(first); } else startSession(); }
+  if (action === "cancel-builder") { if (state.builderFor) closeRoutineCatalog(); else if (state.adding) { state.adding = false; state.view = "exercise"; render(); } else goHome(); }
+  if (action === "start-session") { if (state.builderFor) {
+    const selected = selectedExercises();
+    if (!selected.length) return;
+    const left = routines.addExercises(state.builderFor.day, selected);
+    closeRoutineCatalog();
+    if (left) notice(`Un día admite hasta 15 ejercicios. ${left === 1 ? "Quedó 1 sin añadir." : `Quedaron ${left} sin añadir.`}`, "No cabían todos"); else showToast(selected.length === 1 ? "Ejercicio añadido" : "Ejercicios añadidos");
+  } else if (state.adding) { const selected = selectedExercises(); if (!selected.length) return; const first = state.session.exercises.length; state.session.exercises.push(...selected.map(newExerciseDraft)); state.adding = false; state.view = "exercise"; goToExercise(first); } else startSession(); }
   if (action === "resume") resumeSession();
   if (action === "home" || action === "leave-session") { commitCurrentExercise(); goHome(); }
   if (action === "discard-session") ask({ title: "¿Descartar el entrenamiento?", text: "Se borra la sesión en curso con sus registros. No se puede deshacer.", action: "Descartar", danger: true }, () => { const active = storage.getActiveSession(); if (active) storage.deleteSession(active.id); storage.clearActiveSession(); goHome(); showToast("Entrenamiento descartado"); });
@@ -853,7 +923,10 @@ function handleClick(event) {
     else { current.status = "skipped"; afterSkip(); }
   }
   if (action === "delete-session") ask({ title: "¿Eliminar este entrenamiento?", text: "Se borra completo, con todas sus series. No se puede deshacer.", action: "Eliminar", danger: true }, () => { const session = getHistorySessions().find((item) => item.id === state.historySessionId); if (session) storage.deleteSession(session.id, session.entries.map((entry) => entry.id)); state.view = "history"; render(); showToast("Entrenamiento eliminado"); });
-  if (action === "export") exportData();
+  if (action === "repeat-session") repeatSession();
+  if (action === "save-as-routine") { const session = historySession(); if (session) routines.createFromEntries(session.label, inOrder(session.entries)); }
+  if (action === "snooze-backup") { storage.saveSettings({ backupSnoozedAt: new Date().toISOString() }); render(); showToast("Te lo recordaremos en una semana"); }
+  if (action === "export") exportData().catch((error) => notice(error.message, "No se exportó la copia"));
   if (action === "import") importInput.click();
   if (action === "clear-data") ask({ title: "¿Borrar todos los datos?", text: "Se eliminan el historial, el entrenamiento en curso, las rutinas, los ejercicios propios y las preferencias de este dispositivo. No se puede deshacer.", action: "Borrar todo", danger: true }, () => { storage.clearAll(); assistant.reset(); goHome(); showToast("Todos los datos fueron eliminados"); });
   if (action === "update-app") location.reload();
@@ -868,7 +941,7 @@ importInput.addEventListener("change", async () => {
     try { backup = JSON.parse(await file.text()); } catch { throw new Error("No se pudo leer el archivo: no es un respaldo de Sterk o está incompleto. No se modificó ningún dato."); }
     storage.validateBackup(backup);
     ask({ title: "¿Restaurar esta copia?", text: "Reemplazará el historial, la sesión activa, las rutinas y las preferencias actuales.", action: "Restaurar", danger: true }, () => {
-      try { storage.importData(backup); goHome(); showToast("Respaldo restaurado"); }
+      try { storage.importData(backup); noteBackup(backup.exportedAt); goHome(); showToast("Respaldo restaurado"); }
       catch (error) { notice(error.message, "No se restauró la copia"); render(); }
     });
   }

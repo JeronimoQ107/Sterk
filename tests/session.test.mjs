@@ -6,8 +6,9 @@ import * as data from '../src/data.js';
 import * as sets from '../src/sets.js';
 import { icon, checkMark } from '../src/icons.js';
 import * as motion from '../src/motion.js';
-import { homeDashboard, progressDashboard, settingsDashboard, plural, metricsRow, segmented } from '../src/dashboard.js';
-import { exerciseOptions, overview, muscleGroupSets } from '../src/progress.js';
+import { homeDashboard, progressDashboard, settingsDashboard, comparisonList, plural, metricsRow, segmented } from '../src/dashboard.js';
+import { compareEntries, exerciseOptions, frequentExercises, overview, muscleGroupSets, sharedVolume } from '../src/progress.js';
+import { backupStatus } from '../src/backup.js';
 import { createSnapshots } from '../src/snapshots.js';
 import { APP_VERSION } from '../src/version.js';
 import * as format from '../src/format.js';
@@ -21,10 +22,12 @@ const { storage } = await import('../src/storage.js');
 const source = fs.readFileSync(new URL('../src/app.js', import.meta.url), 'utf8').replace(/^import .*;\r?\n/gm, '');
 function setup() {
   storage.clearAll();
-  const handlers = {}, notices = [], dialogs = [], asked = [], answer = { accept: true };
+  const handlers = {}, notices = [], dialogs = [], asked = [], answer = { accept: true }, editors = [], backups = [];
   const app = { innerHTML: '', addEventListener: (type, fn) => { handlers[type] = fn; }, querySelector: () => null };
   const dummy = { addEventListener() {}, classList: { add() {}, remove() {} } };
-  const context = vm.createContext({ ...data, ...sets, ...format, ...motion, icon, checkMark, homeDashboard, progressDashboard, settingsDashboard, plural, metricsRow, segmented, exerciseOptions, createSnapshots, APP_VERSION, createAssistant, createRoutines, repsText, bindWeightControl() {}, bindRepsControl() {}, bindFolds() {}, bindChart() {}, chartState: () => null, morphChart() {},
+  const context = vm.createContext({ ...data, ...sets, ...format, ...motion, icon, checkMark, homeDashboard, progressDashboard, settingsDashboard, comparisonList, plural, metricsRow, segmented, compareEntries, exerciseOptions, frequentExercises, sharedVolume, backupStatus, createSnapshots,
+    // HIST-01 y DATA-04: el editor y la entrega de la copia se anotan; la prueba decide qué se guarda y cómo termina.
+    openHistoryEditor: (options) => editors.push(options), deliverBackup: async (data) => { backups.push(data); return answer.backup || 'downloaded'; }, APP_VERSION, createAssistant, createRoutines, repsText, bindWeightControl() {}, bindRepsControl() {}, bindFolds() {}, bindChart() {}, chartState: () => null, morphChart() {},
     // UX-04: las confirmaciones se aceptan y los avisos se anotan; las hojas no se abren de verdad.
     showSheet() {}, ask: (options, accept) => { asked.push(options); if (answer.accept) accept(); }, notice: (text) => notices.push(text), storage, structuredClone, console, crypto: globalThis.crypto,
     document: { querySelector: (selector) => selector === '#app' ? app : selector === 'dialog[open]' ? null : dummy, querySelectorAll: () => [], body: { append() {} },
@@ -38,7 +41,7 @@ function setup() {
     const key = attribute?.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
     return key && key in dataset ? { dataset } : null;
   } } });
-  return { run, click, notices, dialogs, app, asked, answer };
+  return { run, click, notices, dialogs, app, asked, answer, editors, backups };
 }
 
 test('start with one exercise, save without closing, append and recover with same clock', () => {
@@ -307,8 +310,10 @@ test('HIST-03 y QA-03: las sesiones antiguas sin totales muestran valores calcul
     const setCount = run('draft().sets.length');
     for (let index = 0; index < setCount; index += 1) click({ toggleSet: String(index) });
     run('completeSession();');
-    assert.equal(run('state.completion.previous.id'), 'session-b');
-    assert.equal(run('state.completion.previous.volume'), 337.5);
+    // MET-03: se compara el mismo ejercicio, con el volumen de sus series.
+    const { repeated, shared, exercises } = run('state.completion');
+    assert.deepEqual([repeated, shared.exercises, shared.before], [true, 1, 337.5]);
+    assert.notEqual(exercises[0].status, 'first');
     assert.doesNotMatch(app.innerHTML, /undefined|NaN/);
 
     assert.equal(memory.get('sterk:v1:completed-sessions').includes('"id":"session-b","routineId":"legs"'), true, 'la sesión antigua no se reescribe');
@@ -501,7 +506,8 @@ test('without routines or an active assistant, Inicio and the exercise screen st
   assert.match(app.innerHTML, /data-action="new-session">Empezar entrenamiento</);
   assert.doesNotMatch(app.innerHTML, /Te toca|asistente/i);
   run('state.view = "builder"; render();');
-  assert.doesNotMatch(app.innerHTML, /Tus rutinas/);
+  // Desde 1.19.0 el constructor ofrece crear una rutina aunque no haya ninguna ni asistente.
+  assert.match(app.innerHTML, /data-action="routine-create"/);
   run('state.builderSelection = ["pec-deck"]; startSession();');
   assert.doesNotMatch(app.innerHTML, /asistente|objetivo/i);
   assert.equal('plan' in storage.getActiveSession(), false);
@@ -577,6 +583,144 @@ test('opening the assistant during an exercise does not register it, and going b
   click({ view: 'exercise' });
   assert.equal(run('state.session.exercises.length'), 1);
   assert.equal(run('draft().sets[0].completed'), true);
+});
+
+/* ---------- 1.19.0 ---------- */
+
+// Un entrenamiento terminado hace `days` días, guardado como lo hace la app.
+function finished(id, days, exercises) {
+  const startedAt = new Date(Date.now() - days * 864e5).toISOString();
+  exercises.forEach(([exerciseId, sets], index) => {
+    const exercise = data.DEFAULT_EXERCISES.find((item) => item.id === exerciseId);
+    storage.saveWorkoutEntry({ id: `${id}-${index}`, sessionId: id, recordedAt: new Date(+new Date(startedAt) + index * 6e4).toISOString(), exerciseId, exercise: exercise.name, muscleGroup: exercise.muscleGroup, category: exercise.category, sets: sets.map(([weight, reps]) => ({ weight, reps, completed: true })) });
+  });
+  const entries = storage.getEntries().filter((entry) => entry.sessionId === id);
+  storage.saveCompletedSession({ id, categoryTags: ['push'], categoryLabel: 'Push', startedAt, endedAt: startedAt, durationSeconds: 1800, ...sets.entryTotals(entries) });
+}
+
+test('HIST-01: correcting a saved exercise updates its session, and removing the last one removes the workout', () => {
+  const { run, click, app, editors, notices } = setup();
+  finished('s1', 3, [['bench-press', [[100, 8], [100, 8]]], ['shoulder-press', [[50, 10]]]]);
+  run('state.historySessionId = "s1"; state.view = "history-detail"; render();');
+  assert.match(app.innerHTML, /data-edit-entry="s1-0" aria-label="Corregir Bench Press"/);
+  click({ editEntry: 's1-0' });
+  assert.equal(editors[0].last, false);
+  editors[0].onSave([{ weight: 110, reps: 8, completed: true }]);
+  assert.deepEqual(['exerciseCount', 'setCount', 'repCount', 'volume'].map((key) => storage.getCompletedSessions()[0][key]), [2, 2, 18, 1380]);
+  assert.match(app.innerHTML, /110 × 8/);
+  click({ editEntry: 's1-0' });
+  editors[1].onRemove();
+  assert.equal(run('state.view'), 'history-detail');
+  click({ editEntry: 's1-1' });
+  assert.equal(editors[2].last, true);
+  editors[2].onRemove();
+  assert.equal(run('state.view'), 'history');
+  assert.deepEqual([storage.getEntries().length, storage.getCompletedSessions().length, notices.length], [0, 0, 0]);
+});
+
+test('UX-01: repeating a workout starts another with the last values and nothing marked', () => {
+  const { run, click, asked } = setup();
+  finished('old', 9, [['bench-press', [[100, 8], [100, 8]]], ['shoulder-press', [[50, 10]]]]);
+  finished('new', 2, [['bench-press', [[115, 6]]]]);
+  run('state.historySessionId = "old"; state.view = "history-detail"; render();');
+  click({ action: 'repeat-session' });
+  const session = storage.getActiveSession();
+  assert.deepEqual(session.exercises.map(({ exerciseId, status, entryId }) => [exerciseId, status, entryId]), [['bench-press', 'pending', null], ['shoulder-press', 'pending', null]]);
+  assert.deepEqual(session.exercises[0].sets, [{ weight: 115, reps: 6, completed: false }]);
+  assert.equal(run('state.view'), 'exercise');
+  assert.equal(asked.length, 0);
+  // Con uno en curso, pregunta antes de sustituirlo.
+  run('state.historySessionId = "new"; state.view = "history-detail"; render();');
+  click({ action: 'repeat-session' });
+  assert.equal(asked.length, 1);
+  assert.deepEqual(storage.getActiveSession().exercises.map((item) => item.exerciseId), ['bench-press']);
+  assert.equal(storage.getCompletedSessions().length, 2);
+});
+
+test('UX-01: exercises are added to a routine day from the catalog, without starting a workout', () => {
+  const { run, click, app, notices } = setup();
+  storage.saveRoutine({ id: 'm', name: 'A mano', createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z', days: [{ id: 'd1', name: 'Día 1', exercises: [] }, { id: 'd2', name: 'Día 2', exercises: [] }] });
+  run('goHome();');
+  assert.match(app.innerHTML, /data-action="new-session">Empezar entrenamiento</, 'una rutina vacía no cambia Inicio');
+  run('routines.open("m");');
+  assert.match(app.innerHTML, /Elige los ejercicios de cada día/);
+  click({ action: 'routine-add', day: '1' });
+  assert.match(app.innerHTML, /<h1>Añadir ejercicios<\/h1><p>Día 2<\/p>/);
+  click({ selectExercise: 'pull-up' });
+  click({ selectExercise: 'lat-pulldown' });
+  click({ action: 'start-session' });
+  assert.equal(run('state.view'), 'routine');
+  assert.equal(storage.getActiveSession(), null);
+  const [first, second] = storage.getRoutines()[0].days;
+  assert.deepEqual([first.exercises.length, second.exercises.map((item) => item.exerciseId)], [0, ['pull-up', 'lat-pulldown']]);
+  click({ action: 'routine-add', day: '1' });
+  assert.doesNotMatch(app.innerHTML, /data-catalog-id="pull-up"/, 'no se ofrece lo que ya está');
+  click({ action: 'cancel-builder' });
+  assert.deepEqual([run('state.view'), run('state.builderFor'), notices.length], ['routine', null, 0]);
+  // El día vacío se salta y el entrenamiento recuerda de qué día sale.
+  click({ action: 'routine-start', day: '1' });
+  assert.deepEqual({ ...storage.getActiveSession().plan }, { id: 'm', day: 1, dayId: 'd2' });
+});
+
+test('LOAD-01: a bodyweight exercise starts without load and shows only the added weight', () => {
+  const { run, click, app } = setup();
+  storage.saveCustomExercise({ id: 'custom-plancha', name: 'Fondos en banco', muscleGroup: 'triceps', category: 'push', bodyweight: true });
+  run('state.builderSelection = ["pull-up", "custom-plancha", "bench-press"]; startSession();');
+  assert.deepEqual([...run('state.session.exercises.map((item) => item.sets[0].weight)')], [0, 0, 25]);
+  assert.match(app.innerHTML, /<span>\+ lb<\/span>/);
+  click({ toggleSet: '0' });
+  run('commitCurrentExercise(); state.exerciseIndex = 1;');
+  click({ toggleSet: '0' });
+  run('commitCurrentExercise(); state.session.exercises.pop(); completeSession();');
+  assert.equal(storage.getEntries()[1].bodyweight, true);
+  run('state.historySessionId = getHistorySessions()[0].id; state.view = "history-detail"; render();');
+  assert.match(app.innerHTML, /peso del cuerpo × 10/);
+  run('state.progressExercise = "pull-up"; state.view = "progress"; render();');
+  assert.match(app.innerHTML, /Repeticiones totales/);
+  assert.doesNotMatch(app.innerHTML, /data-progress-metric|Rendimiento/);
+});
+
+test('MET-03: adding exercises does not count as improving', () => {
+  const { run, app } = setup();
+  finished('s1', 3, [['bench-press', [[100, 8]]]]);
+  run('state.builderSelection = ["bench-press", "shoulder-press"]; startSession();');
+  run('state.session.exercises.forEach((item, index) => { item.sets.forEach((set) => { set.completed = true; }); registerExercise(item); }); completeSession();');
+  assert.equal(run('state.completion.shared.now'), 800);
+  assert.match(app.innerHTML, /<strong class="num">Mismo volumen<\/strong> en el ejercicio que repites/);
+  assert.match(app.innerHTML, /Bench Press.*>Igual</s);
+  assert.match(app.innerHTML, /Shoulder Press.*>Primera vez</s);
+});
+
+test('DATA-04: Inicio asks for a copy until one is really made', async () => {
+  const { run, click, app, answer, backups } = setup();
+  finished('s1', 3, [['bench-press', [[100, 8]]]]);
+  finished('s2', 2, [['bench-press', [[100, 8]]]]);
+  run('goHome();');
+  assert.doesNotMatch(app.innerHTML, /Exporta una copia/);
+  finished('s3', 1, [['bench-press', [[100, 8]]]]);
+  run('goHome();');
+  assert.match(app.innerHTML, /Exporta una copia.*Para no perder tus 3 entrenamientos/s);
+  answer.backup = 'cancelled';
+  await run('exportData()');
+  assert.equal(storage.getSettings().lastBackupAt, undefined);
+  assert.match(app.innerHTML, /Exporta una copia/);
+  answer.backup = 'shared';
+  await run('exportData()');
+  assert.equal(backups.length, 2);
+  assert.doesNotMatch(app.innerHTML, /Exporta una copia/);
+  click({ view: 'settings' });
+  assert.match(app.innerHTML, /Última copia hoy · al día/);
+});
+
+test('UX-03: the most used exercises come first and the search offers to create a missing one', () => {
+  const { run, app } = setup();
+  finished('s1', 3, [['shoulder-press', [[50, 8]]], ['bench-press', [[100, 8]]]]);
+  finished('s2', 1, [['bench-press', [[100, 8]]]]);
+  run('state.view = "builder"; render();');
+  assert.match(app.innerHTML, /data-frequent-id="bench-press".*data-frequent-id="shoulder-press".*Todos los ejercicios.*data-catalog-id="bench-press"/s);
+  run('state.builderQuery = "press <zz>"; render();');
+  assert.match(app.innerHTML, /Crear «press &lt;zz&gt;»/);
+  assert.match(app.innerHTML, /data-key="frequent" hidden/);
 });
 
 test('going from the chat to a routine and back always leads home', () => {

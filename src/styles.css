@@ -385,6 +385,40 @@ dialog.ui-sheet.closing::backdrop { animation: fade-out .24s both; }
 .sets-grid span { color: var(--muted); font-size: var(--size-note); }
 .sets-grid strong.off { color: var(--muted); font-weight: 500; }
 @media (max-width: 23.4rem) { .sets-grid > div { padding-left: .625rem; } .sets-grid strong { font-size: .875rem; } }
+
+/* 1.19.0: acción a la derecha de una cabecera de lista (corregir un ejercicio guardado, editar un día de la rutina). */
+.ui-header-end { display: flex; flex: none; align-items: baseline; gap: .75rem; }
+.ui-header-action { position: relative; font-size: var(--size-sub); }
+.ui-header-action::after { content: ""; position: absolute; inset: -14px -12px; }
+h1:focus { outline: none; }
+
+/* Formulario con una lista larga: se desplaza la lista y los botones quedan siempre a la vista. */
+.ui-sheet .sheet-form-list { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
+.sheet-form-list > :not(.sheet-scroll) { flex: none; }
+
+/* HIST-01: series de un entrenamiento guardado, como campos. */
+.edit-cols, .edit-row { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) minmax(0, 1fr) 44px 44px; align-items: center; gap: .5rem; padding: 0 .25rem 0 1rem; }
+.edit-cols { margin: 0 0 -.35rem; color: var(--muted); font-size: var(--size-note); text-align: center; }
+.edit-cols span:first-child { text-align: left; }
+.edit-row { min-height: 56px; }
+.edit-row + .edit-row, .edit-row + .ui-row { border-top: 1px solid var(--line); }
+.sheet-form .edit-row input { min-height: 44px; padding: 0 .5rem; border-radius: var(--radius-small); font-family: var(--display); font-variant-numeric: tabular-nums; text-align: center; }
+.edit-remove { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: var(--danger); }
+.edit-remove:disabled { opacity: .25; }
+.history-editor .weight-error:empty { display: none; }
+
+/* UX-03 y MET-03 */
+.frequent-exercises { margin-top: .75rem; }
+.complete-exercises .ui-row-main small { white-space: normal; }
+
+/* DATA-04 y LOAD-01 */
+.backup-note { display: flex; margin-bottom: .75rem; }
+.backup-note .ui-row { flex: 1; min-width: 0; }
+.backup-later { display: grid; flex: none; place-items: center; width: 48px; padding: 0; border: 0; background: transparent; color: var(--muted); }
+.custom-exercise .ui-switch { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 48px; }
+.ui-switch strong { display: block; color: var(--text); font-size: var(--size-body); font-weight: 400; }
+.custom-exercise .ui-switch small { color: var(--muted); font-size: var(--size-sub); }
+.custom-exercise .ui-switch input { flex: none; width: 24px; min-height: 24px; padding: 0; accent-color: var(--accent-fill); }
 .history-detail-screen input[type=date] { flex: 1; min-width: 0; min-height: 44px; border: 0; background: transparent; color: var(--text); }
 
 /* ===== Progreso ===== */

@@ -15,6 +15,15 @@ export function countsPart(part) { return Boolean(part?.completed) && part.reps 
 export function countsSet(set) { return parts(set).some(countsPart); }
 export function setReps(set) { return parts(set).reduce((sum, part) => sum + (part.completed ? part.reps : 0), 0); }
 export function setVolume(set) { return parts(set).reduce((sum, part) => sum + (part.completed ? part.weight * part.reps : 0), 0); }
+// Totales de un grupo de registros, contados siempre de sus series (MET-01).
+export function entryTotals(entries) {
+  return {
+    exerciseCount: entries.length,
+    setCount: entries.reduce((sum, entry) => sum + entry.sets.filter(countsSet).length, 0),
+    repCount: entries.reduce((sum, entry) => sum + entry.sets.reduce((total, set) => total + setReps(set), 0), 0),
+    volume: entries.reduce((sum, entry) => sum + entry.volume, 0),
+  };
+}
 export function resetSet(set) {
   const result = structuredClone(set);
   parts(result).forEach((part) => { part.completed = false; });

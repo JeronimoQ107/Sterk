@@ -1,6 +1,6 @@
 # Arquitectura de Sterk
 
-> Implementación revisada: **1.18.0, 2026-12-25**. Producto y decisiones: [project-context.md](project-context.md). Pendientes: [roadmap.md](roadmap.md). Flujo de desarrollo: [development-workflow.md](development-workflow.md).
+> Implementación revisada: **1.19.0, 2026-12-25**. Producto y decisiones: [project-context.md](project-context.md). Pendientes: [roadmap.md](roadmap.md). Flujo de desarrollo: [development-workflow.md](development-workflow.md).
 
 ## Implementación actual
 
@@ -19,6 +19,8 @@ La aplicación utiliza HTML/CSS y módulos ES de JavaScript, sin framework ni de
 | `src/data.js` | 60 ejercicios, grupos, categorías, alias, imágenes y compatibilidad con rutinas antiguas. |
 | `src/storage.js` | Persistencia, normalización, migración, catálogo personalizado y respaldos. |
 | `src/snapshots.js` | Copias automáticas de los datos en IndexedDB y su restauración (DATA-03). |
+| `src/backup.js` | Cuándo recordar la copia y cómo entregarla: menú Compartir en pantallas táctiles o descarga (DATA-04). |
+| `src/history-edit.js` | Hoja para corregir las series de un ejercicio guardado (HIST-01). |
 | `src/version.js` | `APP_VERSION`, mostrada en Ajustes y guardada en cada copia. |
 | `src/sets.js` | Normalización y cálculos de series bilaterales o por lado. |
 | `src/progress.js` | Filtros y cálculos de actividad, rendimiento, volumen, repeticiones y récords. |
@@ -39,7 +41,8 @@ La aplicación utiliza HTML/CSS y módulos ES de JavaScript, sin framework ni de
 | `assets/fonts/` | Archivo (SIL OFL), variable en peso y ancho. Las licencias de la fuente y los iconos están en `docs/licencias/`. |
 | `assets/exercises/` | Imágenes del catálogo (`<ejercicio>.webp`, con el identificador del ejercicio; 57 de 60) y animaciones de la técnica en MP4, una por modo de color (`<ejercicio>-claro.mp4`, `<ejercicio>-oscuro.mp4`). Todas se renderizan con un modelo de Blender que se guarda fuera del repositorio. |
 | `service-worker.js` | Caché del shell y recursos offline. |
-| `tests/`, `scripts/` | Pruebas con almacenamiento/DOM simulados, servidor local y `ilustraciones.mjs`, que escribe en `service-worker.js` las huellas de las ilustraciones. `tests/fixtures/storage-v1.7.3.json` contiene un estado sintético escrito por 1.7.3 para comprobar compatibilidad (QA-03). |
+| `tests/`, `scripts/` | Pruebas con almacenamiento/DOM simulados, servidor local y `ilustraciones.mjs`, que escribe en `service-worker.js` las huellas de las ilustraciones. `tests/fixtures/` contiene estados sintéticos escritos con el código de cada versión que cambió el formato, de V0 a 1.17.0 (QA-03). |
+| `.github/workflows/pruebas.yml` | Ejecuta las pruebas de la app y del servidor en cada cambio de `main` y en cada propuesta (QA-02). Solo lee el repositorio. |
 
 La UI consume la API pública de `storage`; no accede directamente a las claves de `localStorage`.
 
@@ -56,7 +59,7 @@ Las hojas (`<dialog>`) viven en `document.body`; las del menú y la selección r
 Cada lectura distingue tres casos: clave ausente, clave legible y clave ilegible (error de `getItem`, JSON inválido o un formato que no se puede normalizar, como una lista con `null`). Las lecturas para mostrar datos devuelven el valor por defecto y registran el problema; nunca escriben.
 
 - Toda escritura pasa por `commit`, que vuelve a leer cada clave afectada y lanza `StorageReadError` sin escribir nada si alguna es ilegible. Esto incluye guardar o borrar la sesión activa, restaurar un respaldo y borrar todos los datos: el valor original se conserva hasta que vuelva a leerse correctamente.
-- Las operaciones que modifican varias claves (cambio de fecha, eliminación de un entrenamiento, importación) leen todo antes de escribir y escriben juntas. Si una escritura falla, se restaura el texto original de todas las claves de la operación.
+- Las operaciones que modifican varias claves (cambio de fecha, corrección o eliminación de un entrenamiento, importación) leen todo antes de escribir y escriben juntas. Si una escritura falla, se restaura el texto original de todas las claves de la operación.
 - `storage.checkData()` revisa todas las claves; `storage.getStorageProblems()` devuelve los problemas detectados en las últimas lecturas. La interfaz muestra un aviso permanente con las claves afectadas y un botón para exportar, y un `alert` cuando una acción queda bloqueada.
 - Si hay claves ilegibles, la exportación añade `unreadableData` con su texto original para recuperarlo a mano. La importación ignora ese campo.
 
@@ -90,10 +93,16 @@ El peso se presenta en libras, con ajuste directo de 2,5 lb y entrada decimal ma
 - Se puede añadir, crear, quitar o reordenar ejercicios conservando el identificador y el cronómetro. Una sesión vacía sigue siendo recuperable.
 - Registrar un ejercicio exige al menos una serie o lado marcado. Al marcar la última parte, se registra automáticamente si todas las partes tienen repeticiones positivas y se pasa al siguiente pendiente. El registro es inmediato; desde 1.11.0 el paso al siguiente espera 0,6 s para que se vea la marca y se cancela si entretanto se edita, se cambia de ejercicio, se desliza un valor o se abre una hoja. Desde 1.8.0 no hay botón "Registrar ejercicio": salir de un ejercicio pendiente con algo marcado (cambiar de ejercicio, volver a Inicio, añadir ejercicios o finalizar) lo registra (`commitCurrentExercise`); sin nada marcado sigue pendiente. El entrenamiento permanece abierto.
 - La pantalla de ejercicio (UX-02) es una lista con columnas Serie · Anterior · lb · Reps · ✓; "Anterior" muestra la misma serie y lado del último registro. Las acciones de sesión y de ejercicio (añadir, editar, por lado, copiar, eliminar serie, omitir, finalizar) están en el menú `⋯`. Al deslizar, el campo se abre y muestra los valores vecinos; si la pantalla cambia a mitad del gesto, el gesto se descarta para no escribir en otro ejercicio.
-- La finalización es explícita y exige resolver los ejercicios pendientes. Guarda resumen y duración y compara volumen con la sesión anterior de la misma categoría, sin comprobar que coincidan ejercicios o series.
+- La finalización es explícita y exige resolver los ejercicios pendientes. Guarda resumen y duración y compara el entrenamiento (MET-03): el volumen, con la sesión anterior de la misma categoría y solo en los ejercicios que están en las dos (`sharedVolume`); cada ejercicio, con su última vez, por su mejor serie (`compareEntries`). Con el mismo peso se comparan las repeticiones; con las mismas repeticiones, el peso; si cambian los dos, el rendimiento estimado, y menos de un 1 % cuenta como parecido.
 - `clockStartedAt` conserva el inicio real del cronómetro; `startedAt` representa la fecha histórica. Cambiar la fecha modifica también las entradas asociadas y conserva la duración.
 
-El historial combina las sesiones finalizadas y registros antiguos sin sesión finalizada (los totales que falten en sesiones con el formato antiguo se calculan de sus entradas al mostrarlas, sin reescribirlas; HIST-03; el número de series se calcula siempre así; MET-01), excluyendo la sesión activa. Los registros sin `sessionId` (historial V0) se agrupan por categoría y fecha y se muestran siempre, haya o no sesión activa (HIST-02, desde 1.7.5); Inicio, Ajustes y Progreso usan esa misma lista. La interfaz permite cambiar la fecha o eliminar un entrenamiento, pero no editar sus pesos, repeticiones ni series después de finalizarlo.
+El historial combina las sesiones finalizadas y registros antiguos sin sesión finalizada (los totales que falten en sesiones con el formato antiguo se calculan de sus entradas al mostrarlas, sin reescribirlas; HIST-03; el número de series se calcula siempre así; MET-01), excluyendo la sesión activa. Los registros sin `sessionId` (historial V0) se agrupan por categoría y fecha y se muestran siempre, haya o no sesión activa (HIST-02, desde 1.7.5); Inicio, Ajustes y Progreso usan esa misma lista. La interfaz permite cambiar la fecha, corregir las series, quitar un ejercicio o eliminar el entrenamiento.
+
+`storage.updateHistoryEntry` (HIST-01) cambia un registro y los totales de su sesión en una sola operación. Solo recalcula los totales que la sesión ya guardaba, así que una sesión con el formato antiguo no gana campos; quitar el único ejercicio elimina la sesión, y la sesión en curso se rechaza. Récords, gráficas, «Anterior» y rutinas se calculan de los registros y se corrigen solos.
+
+### Peso del cuerpo (LOAD-01, desde 1.19.0)
+
+`isBodyweight` (`data.js`) reconoce Pull-Up, Chin-Up, Chest Dip y Push-Up por su identificador, y los ejercicios propios por el campo opcional `bodyweight`, que se copia a la entrada. En ellos el peso guardado es **el añadido**: el formato no cambia y los registros anteriores se leen igual. Empiezan en 0 lb y se muestran como `× 12` o `+25 × 8`. Como no se conoce el peso de la persona, Progreso muestra solo repeticiones (igual que en cualquier ejercicio sin ninguna carga) y la comparación al terminar no estima: mejora quien iguala todo lo anterior y además hace algo que ninguna serie alcanzaba; ganar en peso y perder en repeticiones se muestra como «Otra carga». Las unidades siguen siendo libras.
 
 ## Progreso
 
@@ -105,9 +114,11 @@ La gráfica alterna rendimiento, volumen o repeticiones; compara las dos última
 
 ## Rutinas (UX-01, desde 1.15.0)
 
-- `sterk:v1:routines` guarda una lista de `{ id, name, createdAt, updatedAt, days: [{ name, exercises }] }`. Cada ejercicio lleva `exerciseId`, series, rango de repeticiones, `weight`, `step` (cuánto subir) y `since` (desde cuándo vale ese peso). Está en `KEYS`: entra en respaldos, copias automáticas y la protección de DATA-02.
+- `sterk:v1:routines` guarda una lista de `{ id, name, createdAt, updatedAt, days: [{ id, name, exercises }] }`. El `id` del día es opcional (las rutinas de 1.15.0 a 1.17.0 no lo tienen) y se añade al editarla. Cada ejercicio lleva `exerciseId`, series, rango de repeticiones, `weight`, `step` (cuánto subir) y `since` (desde cuándo vale ese peso). Está en `KEYS`: entra en respaldos, copias automáticas y la protección de DATA-02.
 - El peso de la rutina sirve para empezar. Si hay un registro posterior a `since`, se usan los valores de ese registro, dentro del rango de repeticiones. Si en él se completaron todas las series previstas con el máximo de repeticiones, se suma `step` y se vuelve al mínimo.
-- La sesión que sale de una rutina lleva `plan: { id, day }`, que se copia a la sesión finalizada. El día que toca se deduce del último entrenamiento con ese `plan`, así que borrar uno lo corrige. Son campos nuevos y opcionales; no se usan los nombres `routine` ni `routineId`, que pertenecen al formato antiguo.
+- La sesión que sale de una rutina lleva `plan: { id, day, dayId }`, que se copia a la sesión finalizada. El día que toca se deduce del último entrenamiento con ese `plan`, así que borrar uno lo corrige. `dayId` manda sobre `day`: los días se pueden quitar, y la posición dejaría de señalar el mismo. Los días sin ejercicios se saltan. Son campos nuevos y opcionales; no se usan los nombres `routine` ni `routineId`, que pertenecen al formato antiguo.
+- Desde 1.19.0 se crean también a mano o a partir de un entrenamiento guardado, con hasta 7 días y 15 ejercicios por día. Añadir ejercicios reutiliza el constructor (`state.builderFor`), sin crear una sesión. Repetir un entrenamiento crea una sesión nueva con los últimos valores de cada ejercicio y nada marcado.
+- Al dibujar una rutina, el historial se lee una vez y no por ejercicio (TECH-01).
 - Un ejercicio de la sesión puede llevar `target` (series, rango y subida), que la pantalla muestra como objetivo.
 - Los respaldos siguen siendo V4, con el campo nuevo `routines`. Una versión anterior lo ignora. Al restaurar un respaldo o una copia automática sin ese campo, las rutinas actuales se conservan: que falte no significa que no hubiera.
 
@@ -128,6 +139,8 @@ La gráfica alterna rendimiento, volumen o repeticiones; compara las dos última
 - **Acceso.** El servidor acepta solo los orígenes de `ALLOWED_ORIGINS` y un código de al menos 16 caracteres, y rechaza peticiones mal formadas o demasiado grandes antes de llamar a Claude. El límite de gasto real se pone en la consola de Claude.
 
 ## Respaldos y PWA
+
+`settings.lastBackupAt` y `settings.backupSnoozedAt` (DATA-04, opcionales) guardan la fecha de la última copia exportada o restaurada en ese dispositivo y la del último «más adelante». Inicio lo recuerda con 3 entrenamientos si nunca se anotó una copia, y después con 12 entrenamientos nuevos o a los 30 días; posponerlo lo oculta una semana. Cerrar el menú Compartir no cuenta como copia.
 
 La exportación JSON V4 incluye entradas, sesiones finalizadas, sesión activa, ajustes, ejercicios personalizados y, desde 1.15.0, rutinas. Se aceptan versiones V1–V4 y se normalizan sus datos. Importar valida primero el contenido completo del respaldo (entradas, series y lados, sesiones, preferencias, sesión en curso y ejercicios propios) y lanza `InvalidBackupError` sin escribir nada si una sección está dañada; cada valor preparado debe superar además la comprobación de lectura, para no dejar claves ilegibles (DATA-01). Esa validación solo se aplica a los respaldos; los datos guardados se leen como antes. Después se bloquea si alguna clave local es ilegible y restaura los datos anteriores si una escritura falla, avisando si esa restauración tampoco fue posible. Ajustes valida el archivo antes de pedir confirmación.
 

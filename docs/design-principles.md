@@ -72,6 +72,13 @@ Es la referencia del resto de la app. Maqueta aprobada en la revisión del 2026-
 - Si el ejercicio tiene animación, bajo el título hay una fila «Ver técnica» en `--accent` (decidido el 2026-11-20). Está plegada por defecto para no empujar las series; al abrirla muestra la animación sobre `--surface` y una nota breve sobre el color. Con movimiento reducido no se reproduce sola.
 - Sin botón "Registrar ejercicio" (decidido el 2026-11-19): al marcar la última serie con repeticiones se registra y pasa al siguiente pendiente; al salir del ejercicio por cualquier vía con alguna serie o lado marcado, se registra lo marcado; sin nada marcado queda pendiente. Finalizar sigue siendo una acción explícita y se bloquea mientras haya ejercicios pendientes sin nada marcado.
 
+## Historial y resumen (HIST-01, MET-03)
+
+- En el detalle, «Repetir entrenamiento» es el botón relleno. «Corregir» va en la cabecera de cada ejercicio, en `--accent`, y abre una hoja con las series como campos; nada cambia hasta «Guardar cambios».
+- Si una hoja tiene una lista larga, se desplaza la lista (`sheet-form-list`) y los botones quedan a la vista.
+- Al terminar, una fila por ejercicio dice qué cambió frente a la última vez. Solo una mejora va en `--accent`; bajar no se marca en rojo ni se comenta.
+- Peso del cuerpo: `× 12`, o `+25 × 8` con peso añadido; la columna pasa de `lb` a `+ lb`.
+
 ## Asistente (IA-01)
 
 - La pregunta va en una burbuja gris a la derecha; la respuesta, como texto normal a todo el ancho, sin burbuja, avatar ni nombre. Una rutina usa las mismas listas agrupadas que el resto de la app, una por día.
@@ -87,6 +94,13 @@ Es la referencia del resto de la app. Maqueta aprobada en la revisión del 2026-
 
 - Con una rutina guardada, el botón relleno de Inicio empieza el día que toca; elegir ejercicios queda debajo, sin relleno.
 - El objetivo de la rutina va en la línea de detalles del ejercicio («objetivo 6–8»). Una subida de peso se explica en una frase en azul bajo el nombre.
+
+- Cada día tiene «Editar» en su cabecera (`ui-header-action`, con área de toque de 44 px). Un día vacío ofrece «Añadir ejercicios» en lugar del botón de empezar.
+
+## Accesibilidad (A11Y-01)
+
+- Al cambiar de pantalla o de ejercicio, el foco pasa al título. `#app` no lleva `aria-live`: leería la pantalla entera; se anuncian solo los avisos, los errores y la respuesta del asistente.
+- Todo control tiene nombre propio: si el texto visible se repite en la pantalla («Corregir», «Editar»), `aria-label` añade a qué se refiere.
 
 ## Iconos, barras y hojas (UI-03)
 

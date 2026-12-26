@@ -1,5 +1,5 @@
 import { DEFAULT_EXERCISES, LEGACY_ROUTINES } from "./data.js";
-import { SIDES, normalizeSet, setReps, setVolume, parts } from "./sets.js";
+import { SIDES, entryTotals, normalizeSet, setReps, setVolume, parts } from "./sets.js";
 import { normalizeRoutine } from "./routines.js";
 
 const KEYS = Object.freeze({
@@ -333,7 +333,7 @@ function checkActiveSession(session) {
 function checkCustomExercise(exercise, where) {
   if (typeof exercise.id !== "string" || !exercise.id) throw new InvalidBackupError(`${where}, campo «id»`);
   if (typeof exercise.name !== "string" || !exercise.name.trim()) throw new InvalidBackupError(`${where}, campo «name»`);
-  checkFields(exercise, [[isText, ["category", "muscleGroup"]], [isFlag, ["archived", "custom"]]], where);
+  checkFields(exercise, [[isText, ["category", "muscleGroup"]], [isFlag, ["archived", "custom", "bodyweight"]]], where);
 }
 
 function checkRoutine(routine, where) {
@@ -480,11 +480,12 @@ export const storage = {
   },
   deleteRoutine(id) { return write(KEYS.routines, readForUpdate(KEYS.routines, []).filter((routine) => routine.id !== id)); },
   getEntries() { return read(KEYS.entries, []); },
-  getExerciseHistory(exerciseId, exerciseName) {
-    return this.getEntries().filter((entry) => entry.exerciseId === exerciseId || entry.exercise === exerciseName).sort((a, b) => new Date(b.recordedAt) - new Date(a.recordedAt));
+  // `entries` evita leer otra vez el historial a quien ya lo tiene (TECH-01).
+  getExerciseHistory(exerciseId, exerciseName, entries = this.getEntries()) {
+    return entries.filter((entry) => entry.exerciseId === exerciseId || entry.exercise === exerciseName).sort((a, b) => new Date(b.recordedAt) - new Date(a.recordedAt));
   },
-  getLastExerciseEntry(exerciseId, exerciseName, excludeSessionId = null) {
-    return this.getExerciseHistory(exerciseId, exerciseName).find((entry) => !excludeSessionId || entry.sessionId !== excludeSessionId) || null;
+  getLastExerciseEntry(exerciseId, exerciseName, excludeSessionId = null, entries = undefined) {
+    return this.getExerciseHistory(exerciseId, exerciseName, entries).find((entry) => !excludeSessionId || entry.sessionId !== excludeSessionId) || null;
   },
   saveWorkoutEntry(entry) {
     const entries = readForUpdate(KEYS.entries, []);
@@ -496,6 +497,26 @@ export const storage = {
   },
   deleteWorkoutEntry(id) {
     return write(KEYS.entries, readForUpdate(KEYS.entries, []).filter((entry) => entry.id !== id));
+  },
+  // HIST-01: corrige las series de un registro de un entrenamiento terminado; con `sets` a null, lo quita. El registro y los totales
+  // guardados de su sesión se escriben juntos. Un total que la sesión no guardaba (formato antiguo) se sigue calculando al mostrarla.
+  // Si la sesión se queda sin registros, se elimina: no tendría nada que mostrar.
+  updateHistoryEntry(entryId, sets) {
+    const current = ensureReadable([KEYS.entries, KEYS.sessions, KEYS.activeSession]);
+    const valueOf = (key, fallback) => (current[key].absent ? fallback : current[key].value);
+    const entries = valueOf(KEYS.entries, []), index = entries.findIndex((entry) => entryId != null && entry.id === entryId);
+    const { sessionId } = entries[index] || {};
+    if (index < 0) throw new Error("Este ejercicio ya no está en el historial.");
+    if (sessionId && valueOf(KEYS.activeSession, null)?.id === sessionId) throw new Error("Este ejercicio es del entrenamiento en curso. Cámbialo desde allí.");
+    if (sets) entries[index] = normalizeEntry({ ...entries[index], sets });
+    else entries.splice(index, 1);
+    const own = sessionId ? entries.filter((entry) => entry.sessionId === sessionId) : [], totals = entryTotals(own);
+    const sessions = valueOf(KEYS.sessions, []).flatMap((session) => {
+      if (!sessionId || session.id !== sessionId) return [session];
+      if (!own.length) return [];
+      return [{ ...session, ...Object.fromEntries(Object.entries(totals).filter(([key]) => Number.isFinite(session[key]))) }];
+    });
+    commit([[KEYS.entries, entries], [KEYS.sessions, sessions]]);
   },
   getActiveSession() { return read(KEYS.activeSession, null); },
   saveActiveSession(session) { return write(KEYS.activeSession, normalizeActiveSession(session)); },
@@ -546,7 +567,8 @@ export const storage = {
     };
   },
   deleteSession(sessionId, entryIds = []) {
-    const ids = new Set(entryIds);
+    // Un respaldo puede traer registros sin identificador: que falte no puede servir para borrar todos los que no lo tienen.
+    const ids = new Set(entryIds.filter((id) => id !== undefined && id !== null));
     const entries = readForUpdate(KEYS.entries, []);
     const sessions = readForUpdate(KEYS.sessions, []);
     commit([

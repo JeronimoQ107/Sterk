@@ -15,7 +15,7 @@ Desde noviembre de 2026, varias personas cercanas la prueban instalada en sus iP
 5. Evitar servicios de pago cuando exista una alternativa gratuita razonable.
 6. Considerar Excel como exportación opcional para análisis, sin convertirlo en base de datos.
 
-## Estado implementado — 1.18.0
+## Estado implementado — 1.19.0
 
 - HTML, CSS y JavaScript vanilla, sin frameworks ni backend. Persistencia mediante una capa `storage` sobre `localStorage`.
 - Catálogo de **60 ejercicios predeterminados**, búsqueda por nombres y alias en español e inglés sin distinguir acentos, grupos musculares y categorías Push/Pull/Legs. Se pueden crear y archivar ejercicios personalizados.
@@ -27,10 +27,12 @@ Desde noviembre de 2026, varias personas cercanas la prueban instalada en sus iP
 - Controles de peso y repeticiones por deslizamiento y entrada manual. El peso utiliza libras y pasos de 2,5 lb; las repeticiones admiten enteros de 0 a 999.
 - Referencia al entrenamiento anterior, persistencia de la sesión activa y duración automática. Completar todas las series válidas registra el ejercicio, y salir de un ejercicio con alguna serie marcada también lo registra; el entrenamiento se termina mediante una acción explícita.
 - Interfaz con paleta azul cobalto sobre carbón, en claro y oscuro según el sistema. Desde 1.11.0 (UI-03), fuente Archivo en títulos y números, iconos Phosphor, barras flotantes, animaciones propias y confirmaciones en hojas inferiores. Todas las pantallas siguen la dirección "iOS nativo" de [design-principles.md](design-principles.md): títulos grandes, listas agrupadas, sin etiquetas en mayúsculas ni textos de relleno. Icono: mancuerna blanca sobre cobalto.
-- Historial por entrenamiento con detalles, cambio de fecha y eliminación. **Todavía no permite editar peso, repeticiones o series de una sesión finalizada**.
+- Historial por entrenamiento con detalles, cambio de fecha, corrección de series (HIST-01) y eliminación. Un entrenamiento se puede repetir o guardar como rutina (UX-01).
+- Al terminar, cada ejercicio se compara con su última vez; hacer más ejercicios no cuenta como mejorar (MET-03).
+- Los ejercicios con el peso del cuerpo anotan solo el peso añadido (LOAD-01).
 - Inicio con la semana en curso, el día que toca con sus ejercicios y pesos, y los últimos entrenamientos (UI-05, 1.16.0); el ejercicio muestra debajo sus cuatro últimas sesiones. Progreso con periodos de 30/90 días o todo el historial, actividad, rendimiento estimado, volumen, repeticiones, récords del periodo y series por grupo muscular.
-- Respaldo JSON **V4**, importación compatible con V1–V4 y migración del historial V0. Una clave ilegible se conserva sin sobrescribirla y la app avisa (DATA-02); un respaldo dañado se rechaza antes de escribir y los datos anteriores no cambian (DATA-01). Al abrir cada versión nueva se guarda una copia automática en el dispositivo; Ajustes conserva las tres últimas y permite restaurarlas y deshacer la restauración (DATA-03).
-- Rutinas guardadas (UX-01, 1.15.0): se crean desde el asistente y se usan sin él. Inicio propone el día que toca, y el peso sube cuando la vez anterior se completaron todas las series. Se pueden editar series, repeticiones y pesos, cambiar el nombre y eliminar. Crear una desde cero o añadirle ejercicios a mano sigue pendiente.
+- Respaldo JSON **V4**, importación compatible con V1–V4 y migración del historial V0. Una clave ilegible se conserva sin sobrescribirla y la app avisa (DATA-02); un respaldo dañado se rechaza antes de escribir y los datos anteriores no cambian (DATA-01). Al abrir cada versión nueva se guarda una copia automática en el dispositivo; Ajustes conserva las tres últimas y permite restaurarlas y deshacer la restauración (DATA-03). Inicio recuerda exportar cuando hay entrenamientos que ninguna copia tiene, y en el iPhone la copia se guarda con el menú Compartir (DATA-04).
+- Rutinas guardadas (UX-01, 1.15.0): se crean a mano, desde un entrenamiento guardado o con el asistente, y se usan sin él. Inicio propone el día que toca, y el peso sube cuando la vez anterior se completaron todas las series. Se pueden editar los días, su orden, sus ejercicios y los objetivos (1.19.0).
 - Asistente con Claude dentro de la app (IA-01, 1.14.0): chat que responde a partir de un resumen de los entrenamientos calculado por Sterk, que solo se envía cuando se le pregunta. Desde 1.15.0 (IA-02) prepara entrenamientos, rutinas, cambios en el entrenamiento en curso y datos del perfil; nada cambia hasta que la persona toca el botón. Desde 1.16.0 es una pestaña más de la barra; también se puede abrir durante un ejercicio y al terminar. Ajustes muestra el gasto aproximado del mes. La app y su servidor en Cloudflare están publicados desde el 2026-12-23. Se activa en Ajustes con un código de acceso. El usuario confirmó que las respuestas de la 1.14.0 funcionan; **las propuestas de la 1.15.0 solo se han probado con respuestas simuladas**.
 - PWA con manifiesto, iconos y service worker para recursos offline. La validación completa en un iPhone físico sigue pendiente.
 
@@ -48,7 +50,7 @@ Desde noviembre de 2026, varias personas cercanas la prueban instalada en sus iP
 
 Backend para los datos, autenticación, sincronización remota, Microsoft Graph, OneDrive, temporizadores manuales de ejercicio o descanso, RIR/RPE, velocidad de ejecución y analítica predictiva avanzada permanecen pospuestos. El único servidor es el del asistente (IA-01), que no guarda datos. IndexedDB y la exportación CSV/XLSX son posibilidades futuras, no componentes implementados.
 
-Las propuestas del análisis de la aplicación —edición del historial, unidades y mejores comparaciones, entre otras— **no constituyen aprobación para implementarlas**. Su prioridad y estado se consultan en el roadmap.
+Las propuestas pendientes del roadmap **no constituyen aprobación para implementarlas**. Su prioridad y estado se consultan en el roadmap.
 
 ## Organización del desarrollo
 
@@ -78,4 +80,5 @@ Una mejora puede afectar varias carpetas y seguir siendo un solo objetivo. Se ut
 | 2026-11-24 | En el repositorio, solo las imágenes y animaciones ya renderizadas (`assets/exercises/`). Los archivos del modelo (`.blend`, scripts, atlas y documentación) se guardan en el PC, en la carpeta `Sterk-modelo`, con su propio historial de Git local. | Vigente |
 | 2026-12-23 | Añadir un asistente con Claude integrado en Sterk, sin salir de la app (IA-01). La suscripción de Claude no se puede usar dentro de otra app, así que se paga por uso con saldo prepago: Claude Haiku 5.5 para las consultas y Claude Sonnet 5.6 solo para rutinas, para mantener el coste cerca de cero. Requiere un servidor mínimo (Cloudflare Worker, plan gratuito) que guarda la clave; se entra con un código de acceso, al principio solo para quien paga. Cambia la decisión del 2026-09-02 de posponer el backend solo para este uso: los entrenamientos siguen únicamente en el teléfono. | Publicada en 1.14.0 |
 | 2026-12-23 | El asistente puede preparar entrenamientos, rutinas, cambios en el entrenamiento en curso y datos del perfil, pero solo propone: cada cambio lo hace la persona con un toque. No edita ni borra entrenamientos terminados, porque esos datos solo existen en el teléfono y un error no se podría deshacer. Las rutinas guardadas funcionan sin el asistente (IA-02, UX-01). | Implementada en 1.15.0 |
+| 2026-12-25 | Agrupar en una sola versión las mejoras pendientes de rutinas, historial, comparación, peso del cuerpo, copias y accesibilidad, sin consultar cada cambio menor. Las unidades siguen siendo libras. | Implementada en 1.19.0 |
 | 2026-12-23 | Reducir el espacio vacío de la app con datos útiles, usar iconos macizos con el detalle recortado y llevar el asistente a la barra de pestañas (UI-05). | Implementada en 1.16.0 |

@@ -227,6 +227,11 @@ export const LEGACY_ROUTINES = Object.freeze({
   legs: ["Power Squat", "Leg Extension", "Leg Curl", "Calf Raise"],
 });
 
+// LOAD-01: ejercicios en los que se mueve el propio cuerpo. En ellos el peso registrado es solo el añadido (lastre), y 0 significa ninguno.
+// Un ejercicio propio se marca al crearlo con `bodyweight: true`, que se copia a sus borradores y registros.
+const BODYWEIGHT = new Set(["pull-up", "chin-up", "chest-dip", "push-up"]);
+export const isBodyweight = (exercise) => Boolean(exercise?.bodyweight) || BODYWEIGHT.has(exercise?.exerciseId || exercise?.id);
+
 export const DEFAULT_ENTRY = Object.freeze({
   weight: 25,
   reps: [10, 10, 10],

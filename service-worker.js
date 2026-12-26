@@ -1,7 +1,7 @@
 // La versión debe coincidir con package.json y con APP_VERSION (src/version.js); tests/service-worker.test.mjs lo comprueba.
 // Cambiar este archivo es lo que hace que el iPhone descargue una versión nueva.
 const CACHE_PREFIX = "sterk-";
-const CACHE_NAME = "sterk-v1-18-0";
+const CACHE_NAME = "sterk-v1-19-0";
 const MEDIA_CACHE = "sterk-media";
 const APP_SHELL = [
   "./",
@@ -27,6 +27,8 @@ const APP_SHELL = [
   "./src/assistant-cards.js",
   "./src/routines.js",
   "./src/routine-view.js",
+  "./src/backup.js",
+  "./src/history-edit.js",
   "./src/storage.js",
   "./src/snapshots.js",
   "./src/version.js",

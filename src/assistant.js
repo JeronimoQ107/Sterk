@@ -65,7 +65,7 @@ function turnHtml(turn, last, context) {
     : turn.status === "stopped" ? "Respuesta detenida."
     : turn.status === "cut" ? "La respuesta se cortó por ser muy larga." : "";
   const author = turn.status === "done" && modelName(turn.model);
-  return `<article class="chat-turn" data-key="turn-${escapeHtml(turn.id)}"><p class="chat-question">${escapeHtml(turn.question)}</p><div class="chat-reply" aria-busy="${turn.status === "pending"}">${waiting ? `<p class="chat-waiting">${turn.kind === "routine" ? "Preparando la rutina" : "Pensando"}<i></i><i></i><i></i></p>` : replyHtml(turn, context)}</div>${note ? `<p class="chat-note${failed ? " chat-failed" : ""}" role="status">${escapeHtml(note)}</p>` : ""}${last && (failed || turn.status === "stopped") ? `<button class="ui-pill" data-action="assistant-retry">Reintentar</button>` : ""}${author ? `<p class="chat-note">Respondió ${author}</p>` : ""}</article>`;
+  return `<article class="chat-turn" data-key="turn-${escapeHtml(turn.id)}"><p class="chat-question">${escapeHtml(turn.question)}</p><div class="chat-reply" aria-live="polite" aria-busy="${turn.status === "pending"}">${waiting ? `<p class="chat-waiting">${turn.kind === "routine" ? "Preparando la rutina" : "Pensando"}<i></i><i></i><i></i></p>` : replyHtml(turn, context)}</div>${note ? `<p class="chat-note${failed ? " chat-failed" : ""}" role="status">${escapeHtml(note)}</p>` : ""}${last && (failed || turn.status === "stopped") ? `<button class="ui-pill" data-action="assistant-retry">Reintentar</button>` : ""}${author ? `<p class="chat-note">Respondió ${author}</p>` : ""}</article>`;
 }
 
 function when(value) {

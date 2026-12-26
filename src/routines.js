@@ -1,6 +1,6 @@
 // UX-01 e IA-02: reglas de las rutinas guardadas y de lo que propone el asistente. Sin interfaz ni almacenamiento.
 // Lo que llega del modelo se revisa aquí entero: nombres contra el catálogo, números dentro de límites y nada más.
-import { DEFAULT_ENTRY, DEFAULT_EXERCISES, MUSCLE_GROUPS, searchText } from "./data.js";
+import { DEFAULT_ENTRY, DEFAULT_EXERCISES, MUSCLE_GROUPS, isBodyweight, searchText } from "./data.js";
 import { formatNumber } from "./format.js";
 import { countsPart, parts, resetSet } from "./sets.js";
 
@@ -104,16 +104,47 @@ export function normalizeRoutine(routine) {
 export const timeOf = (value) => new Date(value).getTime() || 0;
 const sessionsOf = (routine, sessions) => sessions.filter((session) => session.plan?.id === routine.id).sort((a, b) => timeOf(b.startedAt) - timeOf(a.startedAt));
 
-// El día que toca es el siguiente al último que se terminó; se deduce del historial, así que borrar un entrenamiento lo corrige.
-export function nextDay(routine, sessions) {
-  const last = sessionsOf(routine, sessions)[0];
-  return last ? (Number(last.plan.day) + 1) % routine.days.length || 0 : 0;
+// Posición actual del día de un entrenamiento. Desde 1.19.0 el plan guarda también el `dayId`, porque los días se pueden quitar;
+// null si ese día ya no existe. Sin `dayId` (1.15.0 a 1.17.0) vale la posición guardada.
+function dayIndex(routine, plan) {
+  if (!plan.dayId) return Number(plan.day);
+  const index = routine.days.findIndex((day) => day.id === plan.dayId);
+  return index >= 0 ? index : null;
 }
-export const lastDone = (routine, day, sessions) => sessionsOf(routine, sessions).find((session) => Number(session.plan.day) === day)?.startedAt || null;
-// La rutina que se sigue: la usada o guardada más recientemente.
+// El día que toca es el siguiente al último que se terminó; se deduce del historial, así que borrar un entrenamiento lo corrige.
+// Si se quitó el último día hecho, toca el que ocupa su lugar. Un día sin ejercicios se salta.
+export function nextDay(routine, sessions) {
+  const last = sessionsOf(routine, sessions)[0], count = routine.days.length;
+  const done = last ? dayIndex(routine, last.plan) : -1;
+  const next = (done === null ? Number(last.plan.day) : done + 1) % count || 0;
+  const days = Array.from({ length: count }, (_, offset) => (next + offset) % count);
+  return days.find((index) => routine.days[index].exercises.length) ?? next;
+}
+export const lastDone = (routine, day, sessions) => sessionsOf(routine, sessions).find((session) => dayIndex(routine, session.plan) === day)?.startedAt || null;
+// La rutina que se sigue: la usada o guardada más recientemente. Una recién creada y todavía vacía no sustituye a la que se está haciendo.
 export function currentRoutine(routines, sessions) {
   const recent = (routine) => Math.max(timeOf(routine.updatedAt), timeOf(sessionsOf(routine, sessions)[0]?.startedAt));
-  return [...routines].sort((a, b) => recent(b) - recent(a))[0] || null;
+  const usable = (routine) => routine.days.some((day) => day.exercises.length);
+  return [...routines].sort((a, b) => usable(b) - usable(a) || recent(b) - recent(a))[0] || null;
+}
+
+/* ---------- Rutinas hechas a mano ---------- */
+
+// Ejercicio del catálogo como elemento de una rutina, con un objetivo de partida que después se cambia tocándolo.
+export const routineItem = (exercise) => ({ exerciseId: exercise.id, exercise: exercise.name, muscleGroup: exercise.muscleGroup, category: exercise.category, ...(isBodyweight(exercise) ? { bodyweight: true } : {}), sets: 3, repsMin: 8, repsMax: 12, weight: null, step: null });
+
+// Un entrenamiento guardado como día de una rutina: mismas series y, como objetivo, las repeticiones que se hicieron.
+// Sin peso propio ni `since`, el primer día se empieza con los últimos registros.
+export function itemsFromEntries(entries) {
+  const seen = new Set();
+  return entries.filter((entry) => !seen.has(entry.exerciseId) && seen.add(entry.exerciseId)).slice(0, PLAN_LIMITS.exercises).map((entry) => {
+    const reps = entry.sets.flatMap((set) => parts(set).filter(countsPart).map((part) => part.reps));
+    return {
+      ...routineItem({ ...entry, id: entry.exerciseId, name: entry.exercise }),
+      sets: Math.min(PLAN_LIMITS.sets, Math.max(1, entry.sets.length)),
+      ...(reps.length ? { repsMin: Math.min(PLAN_LIMITS.reps, ...reps), repsMax: Math.min(PLAN_LIMITS.reps, Math.max(...reps)) } : {}),
+    };
+  });
 }
 
 /* ---------- De la rutina al entrenamiento ---------- */
@@ -132,7 +163,7 @@ export function exerciseDraft(item, last = null, since = 0) {
   const raise = newer && shouldRaise(lastSets, item);
   const weight = item.weight ?? null;
   const sets = Array.from({ length: item.sets }, (_, index) => {
-    const base = resetSet(lastSets ? lastSets[index] || lastSets.at(-1) : { weight: DEFAULT_ENTRY.weight, reps: item.repsMin, completed: false });
+    const base = resetSet(lastSets ? lastSets[index] || lastSets.at(-1) : { weight: isBodyweight(item) ? 0 : DEFAULT_ENTRY.weight, reps: item.repsMin, completed: false });
     parts(base).forEach((part) => {
       if (raise) part.weight += item.step;
       else if (!newer && weight !== null) part.weight = weight;
@@ -141,7 +172,7 @@ export function exerciseDraft(item, last = null, since = 0) {
     return base;
   });
   const target = { sets: item.sets, repsMin: item.repsMin, repsMax: item.repsMax, ...(raise ? { raise: item.step } : {}) };
-  return { exerciseId: item.exerciseId, exercise: item.exercise, muscleGroup: item.muscleGroup, category: item.category, unilateral: Boolean(sets[0]?.sides), sets, status: "pending", entryId: null, target };
+  return { exerciseId: item.exerciseId, exercise: item.exercise, muscleGroup: item.muscleGroup, category: item.category, ...(item.bodyweight ? { bodyweight: true } : {}), unilateral: Boolean(sets[0]?.sides), sets, status: "pending", entryId: null, target };
 }
 
 /* ---------- Cambios en el entrenamiento en curso ---------- */

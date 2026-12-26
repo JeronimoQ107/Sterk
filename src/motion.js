@@ -135,7 +135,7 @@ export function transitionKind(from, to) {
   if (from === "home" && to === "exercise") return "expand";
   if (from === "exercise" && to === "home") return "collapse";
   if (to === "complete") return "finish";
-  if (to === "history-detail" || to === "builder" || to === "assistant" || to === "routine" || (["builder", "routine"].includes(from) && to === "exercise")) return "push";
+  if (to === "history-detail" || to === "builder" || to === "assistant" || to === "routine" || (["builder", "routine", "history-detail"].includes(from) && to === "exercise")) return "push";
   if (["history-detail", "builder", "assistant", "routine"].includes(from)) return "pop";
   return "fade";
 }
