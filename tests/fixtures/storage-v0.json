@@ -1,0 +1,3 @@
+{
+  "gym-tracker:v0:workout-entries": "[{\"id\":\"v0-1\",\"recordedAt\":\"2026-09-02T15:00:00.000Z\",\"date\":\"2/9/2026\",\"time\":\"10:00 a. m.\",\"routineId\":\"push\",\"routine\":\"Push\",\"exercise\":\"Bench Press\",\"weight\":135,\"reps\":[10,8,6],\"setCount\":3,\"volume\":3240},{\"id\":\"v0-2\",\"recordedAt\":\"2026-09-02T15:10:00.000Z\",\"date\":\"2/9/2026\",\"time\":\"10:10 a. m.\",\"routineId\":\"legs\",\"routine\":\"Legs\",\"exercise\":\"Power Squat\",\"weight\":200,\"reps\":[5,5],\"setCount\":2,\"volume\":2000}]"
+}

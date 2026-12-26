@@ -1,0 +1,32 @@
+# QA-02: ejecuta las pruebas en cada cambio. Solo lee el repositorio: no publica nada, no usa secretos y no llama a Claude.
+name: Pruebas
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pruebas-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Aplicación
+        run: npm test
+      - name: Servidor del asistente
+        run: |
+          npm --prefix server ci --omit=dev --ignore-scripts
+          npm --prefix server test
