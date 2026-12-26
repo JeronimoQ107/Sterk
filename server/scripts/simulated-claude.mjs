@@ -62,6 +62,13 @@ function propose(question, { live, last, routine }) {
   return { name: "proponer_plan", input: { motivo: motivo("Tres días que reparten empuje, tirón y pierna, con más series de espalda."), nombre: "Empuje, tirón y pierna", ...(routine && /cambia|cuatro/i.test(question) ? { reemplaza: routine } : {}), dias: days } };
 }
 
+// Con las herramientas en kilogramos, los mismos ejemplos pasan a pesos de gimnasio en esa unidad.
+const inKilos = (input) => JSON.parse(JSON.stringify(input), function (key, value) {
+  if (key === "peso_lb") { this.peso_kg = Math.round((value * 0.4536) / 2.5) * 2.5; return undefined; }
+  if (key === "subir_lb") { this.subir_kg = value / 2; return undefined; }
+  return value;
+});
+
 const wait = (milliseconds, signal) => new Promise((resolve, reject) => {
   const timer = setTimeout(resolve, milliseconds);
   signal?.addEventListener("abort", () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
@@ -83,6 +90,7 @@ export function simulatedClaude({ delay = 0, onRequest = () => {}, onCancel = ()
       last: body.messages.at(-2)?.content.find((block) => block.type === "tool_use"),
       routine: /## Rutinas guardadas\n- «(.+?)»/.exec(summary)?.[1],
     });
+    if (proposal && JSON.stringify(body.tools).includes('"peso_kg"')) proposal.input = inKilos(proposal.input);
     const text = /sonnet/.test(body.model) ? ROUTINE : CHAT(name && { name, detail });
     const pieces = proposal ? JSON.stringify(proposal.input).match(/[\s\S]{1,14}/g) : text.match(/\S+\s*/g);
     const refused = /rechaza/i.test(question), cut = /cortada/i.test(question), drops = /se cae/i.test(question);

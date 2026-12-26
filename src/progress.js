@@ -1,5 +1,6 @@
 import { SIDES, countsPart, countsSet } from './sets.js';
 import { isBodyweight } from './data.js';
+import { sameWeight } from './units.js';
 
 export function inPeriod(sessions, days, now = new Date()) {
   if (days === 'all') return sessions;
@@ -97,20 +98,21 @@ const SIMILAR = 0.01; // un cambio menor del 1 % en la estimación no dice nada
 // LOAD-01: con el peso del cuerpo no se sabe cuánto se levantó, así que no se estima. Mejora quien iguala todo lo anterior y además
 // hace algo que ninguna serie anterior alcanzaba en peso y repeticiones; si se gana en una cosa y se pierde en otra, no se decide.
 function compareLoads(today, earlier) {
-  const reached = (sets, one) => sets.some((set) => set.weight >= one.weight && set.reps >= one.reps);
+  const heavier = (a, b) => a.weight > b.weight && !sameWeight(a.weight, b.weight);
+  const reached = (sets, one) => sets.some((set) => !heavier(one, set) && set.reps >= one.reps);
   const heaviest = (sets) => [...sets].sort((a, b) => b.weight - a.weight || b.reps - a.reps)[0];
   const gained = today.filter((set) => !reached(earlier, set)), lost = earlier.filter((set) => !reached(today, set));
   if (!gained.length && !lost.length) return { status: 'same', now: heaviest(today), before: heaviest(earlier), change: { unit: 'reps', value: 0 } };
   if (gained.length && lost.length) return { status: 'mixed', now: heaviest(gained), before: heaviest(lost), change: { unit: 'load', value: 0 } };
   const key = heaviest(gained.length ? gained : lost), others = gained.length ? earlier : today;
-  const same = others.filter((set) => set.weight === key.weight), other = heaviest(same.length ? same : others);
+  const same = others.filter((set) => sameWeight(set.weight, key.weight)), other = heaviest(same.length ? same : others);
   const [now, before] = gained.length ? [key, other] : [other, key];
-  const change = key.weight > other.weight ? { unit: 'lb', value: now.weight - before.weight } : { unit: 'reps', value: now.reps - before.reps };
+  const change = heavier(key, other) ? { unit: 'lb', value: now.weight - before.weight } : { unit: 'reps', value: now.reps - before.reps };
   return { status: gained.length ? 'up' : 'down', now, before, change };
 }
 
 // `status`: "first" (no hay con qué comparar), "up", "same", "down" o "mixed" (más en una cosa y menos en otra).
-// `change` dice en qué cambió: repeticiones, libras o porcentaje estimado.
+// `change` dice en qué cambió: repeticiones, peso (en libras, como se guarda) o porcentaje estimado.
 export function compareEntry(entry, earlier) {
   const now = bestSets(entry.sets), base = { exerciseId: entry.exerciseId, exercise: entry.exercise, bodyweight: isBodyweight(entry) };
   if (!Object.keys(now).length) return null;
@@ -130,8 +132,8 @@ export function compareEntry(entry, earlier) {
   const estimate = (index) => sum(pairs, (pair) => estimatedOneRepMax(pair[index].weight, pair[index].reps));
   const percent = estimate(0) / estimate(1) - 1;
   let score, change;
-  if (pairs.every(([a, b]) => a.weight === b.weight)) { score = reps; change = { unit: 'reps', value: reps }; }
-  else if (pairs.every(([a, b]) => a.reps === b.reps)) { score = weight; change = { unit: 'lb', value: weight }; }
+  if (pairs.every(([a, b]) => sameWeight(a.weight, b.weight))) { score = reps; change = { unit: 'reps', value: reps }; }
+  else if (pairs.every(([a, b]) => a.reps === b.reps)) { score = sameWeight(weight, 0) ? 0 : weight; change = { unit: 'lb', value: score }; }
   else { score = Math.abs(percent) < SIMILAR ? 0 : percent; change = { unit: '%', value: percent * 100 }; }
   return { ...base, status: score > 0 ? 'up' : score < 0 ? 'down' : 'same', now: sides.map((side) => [side, now[side]]), before: sides.map((side) => [side, previous.best[side]]), change, date: previous.date };
 }

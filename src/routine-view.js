@@ -1,12 +1,13 @@
 // UX-01 e IA-02: rutinas guardadas en Inicio, al crear un entrenamiento y en su propia pantalla. Las reglas están en routines.js.
 import { agoText } from "./backup.js";
 import { isBodyweight } from "./data.js";
-import { escapeHtml, formatNumber } from "./format.js";
+import { escapeHtml, stepText, weightText } from "./format.js";
 import { icon } from "./icons.js";
 import { reorder } from "./motion.js";
 import { PLAN_LIMITS, currentRoutine, exerciseDraft, itemsFromEntries, lastDone, nextDay, resolveDays, routineItem, targetText, timeOf } from "./routines.js";
 import { parts } from "./sets.js";
 import { openSheet } from "./sheet.js";
+import { fromPounds, shownStep, shownWeight, toPounds, weightUnit } from "./units.js";
 
 const chevron = () => `<span class="ui-chevron">${icon("right")}</span>`;
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
@@ -160,7 +161,7 @@ export function createRoutines({ storage, state, render, showToast, getSessions,
   function today(item) {
     const draft = draftOf(item), first = parts(draft.sets[0])[0].weight, body = isBodyweight(item);
     const known = body ? first > 0 : item.weight || lastEntry(item.exerciseId, item.exercise);
-    return { target: targetText({ ...item, weight: null }), weight: known ? `${body ? "+" : ""}${formatNumber(first)} lb` : "", raise: draft.target.raise ? ` · sube ${formatNumber(draft.target.raise)} lb` : "" };
+    return { target: targetText({ ...item, weight: null }), weight: known ? `${body ? "+" : ""}${weightText(first)}` : "", raise: draft.target.raise ? ` · sube ${stepText(draft.target.raise)}` : "" };
   }
   // UI-05: en Inicio, el día que toca muestra sus ejercicios con lo que hay que hacer, no solo los tres primeros nombres.
   function planList(items) {
@@ -196,9 +197,11 @@ export function createRoutines({ storage, state, render, showToast, getSessions,
   function editExercise(day, index) {
     const routine = find(state.routineId), item = routine?.days[day]?.exercises[index];
     if (!item) return;
-    const last = lastEntry(item.exerciseId, item.exercise), current = item.weight || last ? parts(draftOf(item).sets[0])[0].weight : "";
+    // Se escribe en la unidad que se ve. Lo que no se toca queda como estaba, aunque se vea redondeado (LOAD-02).
+    const last = lastEntry(item.exerciseId, item.exercise), current = item.weight || last ? shownWeight(fromPounds(parts(draftOf(item).sets[0])[0].weight)) : "";
+    const raise = item.step ? shownStep(item.step) : null, unit = weightUnit(), most = (pounds) => Math.floor(fromPounds(pounds));
     const field = (name, label, value, mode, extra = "") => `<label>${label}<input name="${name}" type="number" inputmode="${mode}" min="0" value="${value ?? ""}" ${extra}></label>`;
-    const dialog = openSheet({ className: "routine-sheet", title: item.exercise, body: `<form class="sheet-form"><div class="sheet-pair">${field("sets", "Series", item.sets, "numeric", 'min="1" max="10" required')}${field("weight", isBodyweight(item) ? "Peso añadido (lb)" : "Peso (lb)", current, "decimal", 'max="2000" step="any" placeholder="Sin definir"')}</div><div class="sheet-pair">${field("repsMin", "Repeticiones, mínimo", item.repsMin, "numeric", 'min="1" max="100" required')}${field("repsMax", "Repeticiones, máximo", item.repsMax, "numeric", 'min="1" max="100" required')}</div>${field("step", "Subir al completar todas las series (lb)", item.step, "decimal", `max="${PLAN_LIMITS.step}" step="any" placeholder="No subir"`)}<button class="ui-button" type="submit">Guardar</button></form><button class="ui-button-plain ui-row-danger" data-remove>Quitar de la rutina</button><button class="ui-button-plain" data-close>Cancelar</button>` });
+    const dialog = openSheet({ className: "routine-sheet", title: item.exercise, body: `<form class="sheet-form"><div class="sheet-pair">${field("sets", "Series", item.sets, "numeric", 'min="1" max="10" required')}${field("weight", `${isBodyweight(item) ? "Peso añadido" : "Peso"} (${unit})`, current, "decimal", `max="${most(PLAN_LIMITS.weight)}" step="any" placeholder="Sin definir"`)}</div><div class="sheet-pair">${field("repsMin", "Repeticiones, mínimo", item.repsMin, "numeric", 'min="1" max="100" required')}${field("repsMax", "Repeticiones, máximo", item.repsMax, "numeric", 'min="1" max="100" required')}</div>${field("step", `Subir al completar todas las series (${unit})`, raise, "decimal", `max="${most(PLAN_LIMITS.step)}" step="any" placeholder="No subir"`)}<button class="ui-button" type="submit">Guardar</button></form><button class="ui-button-plain ui-row-danger" data-remove>Quitar de la rutina</button><button class="ui-button-plain" data-close>Cancelar</button>` });
     const update = (change, message) => {
       const fresh = structuredClone(find(routine.id));
       if (!fresh) return dialog.close();
@@ -210,8 +213,9 @@ export function createRoutines({ storage, state, render, showToast, getSessions,
       event.preventDefault();
       const data = new FormData(event.target), value = (name) => Number(data.get(name)) || null;
       const reps = [value("repsMin"), value("repsMax")].map((number) => number || item.repsMax);
-      const weight = value("weight"), changed = weight !== (Number(current) || null);
-      update((exercises) => { exercises[index] = { ...exercises[index], sets: value("sets") || item.sets, repsMin: Math.min(...reps), repsMax: Math.max(...reps), step: value("step"), ...(changed ? { weight, since: new Date().toISOString() } : {}) }; }, "Rutina actualizada");
+      const pounds = (number) => number && toPounds(number);
+      const weight = value("weight"), changed = weight !== (Number(current) || null), step = value("step");
+      update((exercises) => { exercises[index] = { ...exercises[index], sets: value("sets") || item.sets, repsMin: Math.min(...reps), repsMax: Math.max(...reps), step: step === raise ? item.step : pounds(step), ...(changed ? { weight: pounds(weight), since: new Date().toISOString() } : {}) }; }, "Rutina actualizada");
     });
     dialog.addEventListener("click", (event) => { if (event.target.closest("[data-remove]")) update((exercises) => exercises.splice(index, 1), "Ejercicio quitado"); });
   }

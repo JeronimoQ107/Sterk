@@ -9,6 +9,7 @@ const { storage } = await import('../src/storage.js');
 const { AssistantError, askAssistant, assistantUrl, conversationMessages, eventReader, replyCost, requestKind } = await import('../src/assistant-client.js');
 const { createAssistant, renderReply } = await import('../src/assistant.js');
 const { createRoutines } = await import('../src/routine-view.js');
+const { setWeightUnit, toPounds } = await import('../src/units.js');
 
 const event = (data) => `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`;
 const text = (value) => event({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: value } });
@@ -219,6 +220,27 @@ test('a routine is shown first and saved only when the person asks for it', asyn
   assert.match(chat({ request: () => {} }).html(), /Guardada en tus rutinas/);
   storage.deleteRoutine(routine.id);
   assert.match(view.html(), /después la eliminaste.*Guardar de nuevo/s);
+});
+
+test('LOAD-02: with kilograms the question says so, and the saved routine keeps the weight that was proposed', async () => {
+  storage.clearAll();
+  setWeightUnit('kg');
+  try {
+    const inKilos = { ...PLAN, dias: [{ nombre: 'Torso', ejercicios: [{ ejercicio: 'Bench Press', series: 3, reps_min: 6, reps_max: 8, peso_kg: 60, subir_kg: 2.5 }] }, PLAN.dias[1]] };
+    const view = chat({ request: proposing('proponer_plan', inKilos) });
+    view.click({ assistantAsk: 'Crea una rutina' }); await view.settled();
+    assert.equal(view.calls[0].unit, 'kg');
+    // Un servidor sin actualizar responde en libras: el peso se omite en vez de leerse mal.
+    assert.match(view.html(), /Bench Press.*3 × 6–8 · 60 kg.*Barbell Squat<\/strong><span class="ui-muted">3 × 8–10<\/span>/s);
+    // Si la unidad cambia después, la tarjeta sigue diciendo el mismo peso.
+    setWeightUnit('lb');
+    press(view, 'save');
+    assert.equal(storage.getRoutines()[0].days[0].exercises[0].weight, toPounds(60, 'kg'));
+  } finally { setWeightUnit('lb'); }
+  let body;
+  const send = (unit) => askAssistant({ ...question, unit, fetch: async (url, options) => { body = JSON.parse(options.body); return streaming(start + text('Hola') + end('end_turn'))(); } });
+  await send('kg'); assert.equal(body.unit, 'kg');
+  await send('lb'); assert.equal('unit' in body, false);
 });
 
 test('changing a saved routine updates it in place, or saves a copy with another name', async () => {

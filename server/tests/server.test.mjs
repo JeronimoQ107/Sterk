@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LIMITS, MODELS, buildMessages, handle } from '../src/index.js';
-import { SYSTEM_PROMPT, TEXT_PROMPT } from '../src/prompt.js';
+import { SYSTEM_PROMPT, SYSTEM_PROMPT_KG, TEXT_PROMPT } from '../src/prompt.js';
 import { NEW_GROUPS, TOOLS } from '../src/tools.js';
 import { MUSCLE_GROUPS } from '../../src/data.js';
 import { EQUIPMENT, GOALS } from '../../src/training-summary.js';
@@ -58,6 +58,22 @@ test('the current app gets the tools, and the proposal passes through as it is w
   assert.deepEqual(sent.tool_choice, { type: 'auto', disable_parallel_tool_use: true });
   assert.match(text, /"type":"tool_use".*"name":"proponer_plan"/);
   assert.match(text, /"stop_reason":"tool_use"/);
+});
+
+test('LOAD-02: a question in kilograms gets instructions and tools in kilograms; any other value, pounds', async () => {
+  const ask = async (extra) => { let sent; const response = await handle(request(question({ actions: true, kind: 'routine', messages: [{ role: 'user', content: 'Crea una rutina' }], ...extra })), env, { fetch: simulatedClaude({ onRequest: (call) => { sent = call.body; } }) }); return { sent, text: await response.text() }; };
+  const kilos = await ask({ unit: 'kg' });
+  assert.equal(kilos.sent.system, SYSTEM_PROMPT_KG);
+  assert.match(SYSTEM_PROMPT_KG, /kilogramos \(kg\)/);
+  const schema = JSON.stringify(kilos.sent.tools);
+  assert.match(schema, /"peso_kg".*"subir_kg".*"peso_kg"/s);
+  assert.doesNotMatch(schema, /_lb|libras/);
+  for (const extra of [{}, { unit: 'lb' }, { unit: 'stone' }, { unit: { kg: 1 } }]) {
+    const { sent } = await ask(extra);
+    assert.equal(sent.system, SYSTEM_PROMPT);
+    assert.deepEqual(sent.tools, JSON.parse(JSON.stringify(TOOLS)));
+  }
+  assert.doesNotMatch(JSON.stringify(TOOLS), /_kg|kilogramos/);
 });
 
 test('the tools only offer values the app understands', () => {

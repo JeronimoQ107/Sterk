@@ -29,6 +29,7 @@ const APP_SHELL = [
   "./src/routine-view.js",
   "./src/backup.js",
   "./src/history-edit.js",
+  "./src/units.js",
   "./src/storage.js",
   "./src/snapshots.js",
   "./src/version.js",

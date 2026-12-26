@@ -12,6 +12,8 @@ import { backupStatus } from '../src/backup.js';
 import { createSnapshots } from '../src/snapshots.js';
 import { APP_VERSION } from '../src/version.js';
 import * as format from '../src/format.js';
+import * as units from '../src/units.js';
+import { neighborText } from '../src/weight-control.js';
 import { createAssistant } from '../src/assistant.js';
 import { createRoutines } from '../src/routine-view.js';
 import { repsText } from '../src/routines.js';
@@ -25,7 +27,7 @@ function setup() {
   const handlers = {}, notices = [], dialogs = [], asked = [], answer = { accept: true }, editors = [], backups = [];
   const app = { innerHTML: '', addEventListener: (type, fn) => { handlers[type] = fn; }, querySelector: () => null };
   const dummy = { addEventListener() {}, classList: { add() {}, remove() {} } };
-  const context = vm.createContext({ ...data, ...sets, ...format, ...motion, icon, checkMark, homeDashboard, progressDashboard, settingsDashboard, comparisonList, plural, metricsRow, segmented, compareEntries, exerciseOptions, frequentExercises, sharedVolume, backupStatus, createSnapshots,
+  const context = vm.createContext({ ...data, ...sets, ...format, ...units, ...motion, neighborText, icon, checkMark, homeDashboard, progressDashboard, settingsDashboard, comparisonList, plural, metricsRow, segmented, compareEntries, exerciseOptions, frequentExercises, sharedVolume, backupStatus, createSnapshots,
     // HIST-01 y DATA-04: el editor y la entrega de la copia se anotan; la prueba decide qué se guarda y cómo termina.
     openHistoryEditor: (options) => editors.push(options), deliverBackup: async (data) => { backups.push(data); return answer.backup || 'downloaded'; }, APP_VERSION, createAssistant, createRoutines, repsText, bindWeightControl() {}, bindRepsControl() {}, bindFolds() {}, bindChart() {}, chartState: () => null, morphChart() {},
     // UX-04: las confirmaciones se aceptan y los avisos se anotan; las hojas no se abren de verdad.
@@ -61,6 +63,36 @@ test('start with one exercise, save without closing, append and recover with sam
   assert.equal(recovered.exercises.length, 2);
   assert.equal(run('draft().exerciseId'), 'hammer-curl');
   assert.equal(recovered.exercises[0].status, 'registered');
+});
+
+test('LOAD-02: a whole workout in kilograms, and back to pounds without touching the data', () => {
+  const { run, click, app } = setup();
+  run('state.view = "settings"; render();');
+  assert.match(app.innerHTML, /data-weight-unit="lb" aria-pressed="true"/);
+  click({ weightUnit: 'kg' });
+  assert.equal(storage.getSettings().weightUnit, 'kg');
+  assert.match(app.innerHTML, /data-weight-unit="kg" aria-pressed="true"/);
+  run('state.builderSelection = ["bench-press"]; startSession();');
+  // Un ejercicio que nunca se ha hecho empieza en 10 kg, no en 25 lb convertidas.
+  assert.match(app.innerHTML, /<span>kg<\/span>.*aria-valuenow="10" aria-valuetext="10 kilogramos".*data-weight-previous aria-hidden="true">7,5<.*data-weight-number>10<.*data-weight-next aria-hidden="true">12,5</s);
+  run('draft().sets.forEach((set) => { set.weight = toPounds(60); }); persistSession(); render();');
+  for (const index of ['0', '1', '2']) click({ toggleSet: index });
+  click({ action: 'finish-session' });
+  assert.match(app.innerHTML, /data-count="1800">1\.800<\/span> <small>kg<\/small>/);
+  const [entry] = storage.getEntries(), saved = [...memory].filter(([key]) => key !== 'sterk:v1:settings');
+  assert.equal(entry.sets[0].weight, 132.277357311);
+  run('state.view = "history"; render();');
+  assert.match(app.innerHTML, /1\.800 kg/);
+  run('state.view = "settings"; render();');
+  click({ weightUnit: 'lb' });
+  run('state.view = "history"; render();');
+  assert.match(app.innerHTML, /3\.968 lb/);
+  assert.deepEqual([...memory].filter(([key]) => key !== 'sterk:v1:settings'), saved);
+  // Restaurar una copia anterior, sin preferencia, vuelve a libras.
+  click({ weightUnit: 'kg' });
+  storage.importData({ ...storage.exportData(), settings: { trackingMode: 'exercise' } });
+  run('render();');
+  assert.match(app.innerHTML, /3\.968 lb/);
 });
 
 test('the final completed set registers its exercise but does not finish the workout', () => {

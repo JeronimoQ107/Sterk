@@ -6,6 +6,7 @@ import { escapeHtml, formatTotal } from "./format.js";
 import { icon } from "./icons.js";
 import { canMove } from "./motion.js";
 import { applyChanges, partialJson } from "./routines.js";
+import { weightUnit } from "./units.js";
 import { ask as confirmAction, openSheet } from "./sheet.js";
 import { EQUIPMENT, GOALS, liveText, suggestedQuestions, trainingSummary } from "./training-summary.js";
 
@@ -54,7 +55,7 @@ function profileLabel(profile = {}) {
 }
 
 function replyHtml(turn, context) {
-  if (turn.draft) return `${renderReply(turn.reply)}${draftHtml(turn.draft.name, turn.draft.input, context.catalog)}`;
+  if (turn.draft) return `${renderReply(turn.reply)}${draftHtml(turn.draft.name, turn.draft.input, context.catalog, turn.draft.unit)}`;
   return `${renderReply(turn.reply)}${turn.action ? proposalHtml(turn, context) : ""}`;
 }
 
@@ -128,15 +129,17 @@ export function createAssistant({ app, storage, state, render, showToast, getSes
       if (reply) reply.innerHTML = replyHtml(turn, context());
     };
     hidden = false;
+    const unit = weightUnit(); // la de la pregunta: puede cambiar en Ajustes mientras llega la respuesta
     try {
       const summary = trainingSummary({ sessions: getSessions(), catalog: storage.getExerciseCatalog(), profile: profile(), routines: storage.getRoutines() });
-      const { model, cut, usage, action } = await request({
-        url, code: storage.getAssistantCode(), kind: turn.kind, summary, now: liveText(storage.getActiveSession()).slice(0, 8000), messages: conversationMessages(turns), signal: connection.signal,
+      const { model, cut, usage, action: received } = await request({
+        url, code: storage.getAssistantCode(), kind: turn.kind, unit, summary, now: liveText(storage.getActiveSession()).slice(0, 8000), messages: conversationMessages(turns), signal: connection.signal,
         onText: (piece) => { turn.reply += piece; frame ||= requestAnimationFrame(draw); },
-        onAction: ({ name, json }) => { turn.draft = { name, input: partialJson(json) || turn.draft?.input || {} }; frame ||= requestAnimationFrame(draw); },
+        onAction: ({ name, json }) => { turn.draft = { name, unit, input: partialJson(json) || turn.draft?.input || {} }; frame ||= requestAnimationFrame(draw); },
       });
       if (usage) storage.addAssistantUsage(month(), replyCost(model, usage));
       // Lo que no se entiende se dice: nunca se muestra una propuesta a medias como si fuera completa.
+      const action = received && { ...received, unit };
       const usable = action && readProposal(action, context().catalog);
       if (action && !usable && !turn.reply.trim()) Object.assign(turn, { status: "error", error: "proposal" });
       else Object.assign(turn, { model, status: cut ? "cut" : "done", ...(usable ? { action } : {}) });
@@ -234,7 +237,7 @@ export function createAssistant({ app, storage, state, render, showToast, getSes
       const before = storage.getActiveSession();
       if (!before) { render(); return; }
       const { catalog, lastEntry } = context();
-      const { session, items, changed } = applyChanges(before, proposal.changes, { catalog, lastEntry, create: routines.createExercise });
+      const { session, items, changed } = applyChanges(before, proposal.changes, { catalog, lastEntry, create: routines.createExercise, unit: turn.action.unit });
       if (!changed) { render(); return; }
       showSession(session);
       const read = () => storage.getActiveSession();

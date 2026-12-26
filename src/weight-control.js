@@ -1,23 +1,42 @@
-import { formatNumber as format } from './format.js';
+import { formatNumber } from './format.js';
+import { isExact, shownWeight, unitName } from './units.js';
 
 // UI-03: los valores siguen al dedo: avanzar uno son 20 px y están separados 20 px. El campo se abre para mostrar
 // el anterior y el siguiente (styles.css).
 const ROW = 20;
+const STEP = 2.5; // igual en libras y en kilogramos
+const format = (value) => formatNumber(shownWeight(value));
+
+// LOAD-02: aquí todo está en la unidad que se ve. Un peso convertido (61,23 kg por 135 lb) pasa al múltiplo de 2,5 más cercano
+// en cada sentido, 62,5 o 60; uno escrito a mano conserva su diferencia (26,25 → 28,75).
+export function weightAt(start, steps) {
+  if (!steps) return start;
+  const from = isExact(start) ? start : (steps > 0 ? Math.floor(start / STEP) : Math.ceil(start / STEP)) * STEP;
+  return Math.round((from + steps * STEP) * 1000000) / 1000000;
+}
+// Pasos que separan un peso del cero, y dos pesos entre sí.
+const lowest = (start) => (isExact(start) ? -start / STEP : -Math.ceil(start / STEP));
+function stepsTo(start, value) {
+  if (value <= 0) return lowest(start);
+  if (isExact(start)) return (value - start) / STEP;
+  return value === start ? 0 : value / STEP - (value > start ? Math.floor(start / STEP) : Math.ceil(start / STEP));
+}
+// Texto del valor que está a esos pasos; por debajo de cero no hay nada.
+export const neighborText = (start, steps) => { const value = weightAt(start, steps); return value < 0 ? '' : format(value); };
 
 export function scrubWeight(start, distance) {
-  return Math.max(0, Math.round((start + Math.round(distance / 20) * 2.5) * 1000000) / 1000000);
+  return Math.max(0, weightAt(start, Math.round(distance / 20)));
 }
 
 export function bindWeightControl(root, readWeight, writeWeight) {
   const animations = new Map();
   const draw = (button, anchor, position) => {
-    if (anchor + position * 2.5 <= 0) { anchor = 0; position = 0; }
+    if (position <= lowest(anchor)) { anchor = 0; position = 0; }
     const center = Math.round(position);
     button.querySelectorAll('[data-weight-offset]').forEach((row) => {
       const offset = Number(row.dataset.weightOffset);
-      const value = Math.round((anchor + (center + offset) * 2.5) * 1000000) / 1000000;
       const relative = center + offset - position;
-      const text = value < 0 ? '' : format(value);
+      const text = neighborText(anchor, center + offset);
       if (row.textContent !== text) row.textContent = text;
       row.style.transform = `translateY(${relative * ROW}px) scale(${Math.max(.58, 1 - Math.abs(relative) * .3)})`;
       row.style.opacity = String(Math.max(0, 1 - Math.abs(relative) * .57));
@@ -32,7 +51,7 @@ export function bindWeightControl(root, readWeight, writeWeight) {
   const animate = (button, anchor, from, to, done) => {
     const previous = stopAnimation(button);
     const finish = done || previous?.done;
-    if (previous) from = (previous.anchor + previous.position * 2.5 - anchor) / 2.5;
+    if (previous) from = previous.position - stepsTo(previous.anchor, anchor);
     if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { draw(button, anchor, to); finish?.(); return; }
     const started = performance.now();
     const frame = (now) => {
@@ -53,10 +72,10 @@ export function bindWeightControl(root, readWeight, writeWeight) {
     if (value === readWeight(button)) return;
     writeWeight(button, value);
     button.querySelector('[data-weight-number]').textContent = format(value);
-    button.querySelector('[data-weight-previous]').textContent = value >= 2.5 ? format(value - 2.5) : '';
-    button.querySelector('[data-weight-next]').textContent = format(value + 2.5);
-    button.setAttribute('aria-valuenow', String(value));
-    button.setAttribute('aria-valuetext', `${value} libras`);
+    button.querySelector('[data-weight-previous]').textContent = neighborText(value, -1);
+    button.querySelector('[data-weight-next]').textContent = neighborText(value, 1);
+    button.setAttribute('aria-valuenow', String(shownWeight(value)));
+    button.setAttribute('aria-valuetext', `${shownWeight(value)} ${unitName()}`);
   };
   root.addEventListener('pointerdown', (event) => {
     const button = control(event);
@@ -79,7 +98,7 @@ export function bindWeightControl(root, readWeight, writeWeight) {
     if (!gesture.moved) return;
     event.preventDefault();
     gesture.button.classList.add('scrubbing');
-    gesture.position = Math.max(-gesture.start / 2.5, distance / 20);
+    gesture.position = Math.max(lowest(gesture.start), distance / 20);
     update(gesture.button, scrubWeight(gesture.start, distance));
     draw(gesture.button, gesture.start, gesture.position);
   });
@@ -92,7 +111,7 @@ export function bindWeightControl(root, readWeight, writeWeight) {
     const rest = () => button.classList.remove('scrubbing');
     if (moved) {
       suppressClickUntil = Date.now() + 500;
-      animate(button, start, position, (readWeight(button) - start) / 2.5, rest);
+      animate(button, start, position, stepsTo(start, readWeight(button)), rest);
     } else if (resumed) { draw(button, start, 0); rest(); }
   };
   root.addEventListener('pointerup', end);
@@ -115,8 +134,8 @@ export function bindWeightControl(root, readWeight, writeWeight) {
     wheelDistance += distance;
     const steps = Math.trunc(wheelDistance / 40);
     if (steps) {
-      const before = readWeight(button), after = Math.max(0, before + steps * 2.5);
-      update(button, after); animate(button, before, 0, (after - before) / 2.5);
+      const before = readWeight(button), after = Math.max(0, weightAt(before, steps));
+      update(button, after); animate(button, before, 0, stepsTo(before, after));
       wheelDistance -= steps * 40;
     }
   }, { passive: false });
@@ -124,7 +143,7 @@ export function bindWeightControl(root, readWeight, writeWeight) {
     const button = control(event);
     if (!button || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
     event.preventDefault();
-    const before = readWeight(button), after = Math.max(0, before + (event.key === 'ArrowUp' ? 2.5 : -2.5));
-    update(button, after); animate(button, before, 0, (after - before) / 2.5);
+    const before = readWeight(button), after = Math.max(0, weightAt(before, event.key === 'ArrowUp' ? 1 : -1));
+    update(button, after); animate(button, before, 0, stepsTo(before, after));
   });
 }

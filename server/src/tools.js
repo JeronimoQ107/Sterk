@@ -11,7 +11,13 @@ export const NEW_GROUPS = ["chest", "back", "shoulders", "rearDelts", "triceps",
 const newGroup = choice(NEW_GROUPS, "Solo si la persona pidió por su nombre un ejercicio que no está en el catálogo: su grupo muscular, para crearlo. En cualquier otro caso, omítelo.");
 const REASON = "Explicación para la persona, en una o dos frases: por qué esta propuesta, con sus datos. Se muestra encima de la tarjeta.";
 
-export const TOOLS = [
+// El nombre del campo lleva la unidad: así la app nunca confunde 60 kg con 60 lb. Los textos en libras son los de siempre.
+const UNITS = {
+  lb: { name: "libras", multiple: "múltiplo de 2,5", raise: "5 en ejercicios grandes, 2,5 en los de aislamiento" },
+  kg: { name: "kilogramos", multiple: "múltiplo de 2,5 (de 1 con mancuernas ligeras)", raise: "2,5 en ejercicios grandes, 1,25 en los de aislamiento" },
+};
+
+const toolsFor = (unit) => [
   {
     name: "proponer_plan",
     description: "Muestra una tarjeta con una rutina de varios días o con un entrenamiento suelto (un solo día) para que la persona la guarde o la empiece. Úsala siempre que pida crear, armar o cambiar una rutina o un entrenamiento, que le digas qué hacer hoy con series y pesos, o que conviertas en rutina un texto que ha pegado. No la uses para responder dudas.",
@@ -26,8 +32,8 @@ export const TOOLS = [
           series: integer("Entre 1 y 10."),
           reps_min: integer("Mínimo de repeticiones por serie."),
           reps_max: integer("Máximo de repeticiones por serie. Igual que reps_min si es un número fijo."),
-          peso_lb: amount("Peso inicial en libras, múltiplo de 2,5, según sus últimas sesiones. Omítelo si nunca ha hecho el ejercicio o si va sin carga."),
-          subir_lb: amount("Cuánto subir cuando complete todas las series con reps_max: 5 en ejercicios grandes, 2,5 en los de aislamiento. Sterk aplica la subida. Omítelo sin carga."),
+          [`peso_${unit}`]: amount(`Peso inicial en ${UNITS[unit].name}, ${UNITS[unit].multiple}, según sus últimas sesiones. Omítelo si nunca ha hecho el ejercicio o si va sin carga.`),
+          [`subir_${unit}`]: amount(`Cuánto subir cuando complete todas las series con reps_max: ${UNITS[unit].raise}. Sterk aplica la subida. Omítelo sin carga.`),
           grupo_nuevo: newGroup,
         }, ["ejercicio", "series", "reps_min", "reps_max"]), "En el orden en que se hacen."),
       }, ["nombre", "ejercicios"]), "Un elemento por día de entrenamiento, hasta 7. Uno solo para un entrenamiento suelto."),
@@ -45,7 +51,7 @@ export const TOOLS = [
         series: integer("Total de series del ejercicio, contando las ya marcadas."),
         reps_min: integer("Mínimo de repeticiones por serie."),
         reps_max: integer("Máximo de repeticiones por serie."),
-        peso_lb: amount("Peso en libras, múltiplo de 2,5."),
+        [`peso_${unit}`]: amount(`Peso en ${UNITS[unit].name}, ${UNITS[unit].multiple}.`),
         grupo_nuevo: newGroup,
       }, ["accion", "ejercicio"]), "Solo lo que cambia."),
     }, ["motivo", "cambios"]),
@@ -63,3 +69,6 @@ export const TOOLS = [
     }, ["motivo"]),
   },
 ].map((tool) => ({ ...tool, eager_input_streaming: true })); // llega a medida que se escribe: la app dibuja los días según aparecen
+
+export const TOOLS = toolsFor("lb");
+export const TOOLS_KG = toolsFor("kg");

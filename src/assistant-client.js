@@ -109,7 +109,7 @@ export function eventReader(onEvent) {
 
 // Envía la conversación y entrega el texto a medida que llega; una propuesta se entrega como { name, json } mientras se escribe.
 // Devuelve el modelo que respondió, si la respuesta quedó cortada, la propuesta completa y los tokens usados.
-export async function askAssistant({ url, code, kind, summary, now = "", messages, signal, onText, onAction = () => {}, fetch: fetchImpl = globalThis.fetch.bind(globalThis), silence = SILENCE }) {
+export async function askAssistant({ url, code, kind, unit = "lb", summary, now = "", messages, signal, onText, onAction = () => {}, fetch: fetchImpl = globalThis.fetch.bind(globalThis), silence = SILENCE }) {
   const connection = new AbortController();
   const stop = () => connection.abort();
   if (signal?.aborted) stop();
@@ -130,7 +130,7 @@ export async function askAssistant({ url, code, kind, summary, now = "", message
   });
   try {
     listen();
-    const response = await send(url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${code}` }, body: JSON.stringify({ kind, actions: true, summary, ...(now ? { now } : {}), messages }), signal: connection.signal }, fetchImpl);
+    const response = await send(url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${code}` }, body: JSON.stringify({ kind, actions: true, ...(unit === "lb" ? {} : { unit }), summary, ...(now ? { now } : {}), messages }), signal: connection.signal }, fetchImpl);
     const reader = response.body.getReader();
     for (;;) {
       const { value, done } = await reader.read();

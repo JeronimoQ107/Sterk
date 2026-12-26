@@ -2,10 +2,11 @@
 // Sterk hace las cuentas con sus propias funciones y el modelo solo las explica: así no inventa récords ni sumas.
 // El mismo día y con los mismos datos el texto es idéntico, para que el servidor pueda reutilizarlo sin volver a cobrarlo.
 import { MUSCLE_GROUPS } from "./data.js";
-import { formatTotal } from "./format.js";
+import { formatTotal, formatWeight, volumeText } from "./format.js";
 import { availableSides, exerciseOptions, exerciseSeries, inPeriod, muscleGroupSets, overview, personalRecords } from "./progress.js";
 import { currentRoutine, exerciseDraft, lastDone, nextDay, repsText, targetText, timeOf } from "./routines.js";
 import { SIDES, countsPart, countsSet, parts, setVolume } from "./sets.js";
+import { fromPounds, unitName, weightUnit } from "./units.js";
 
 export const GOALS = Object.freeze({ strength: "Ganar fuerza", muscle: "Ganar músculo", fat: "Perder grasa", health: "Mantenerme en forma" });
 export const EQUIPMENT = Object.freeze({ gym: "Gimnasio completo", dumbbells: "Mancuernas y banco", home: "En casa, sin equipo" });
@@ -24,7 +25,8 @@ const plural = (count, one, many) => `${formatTotal(count)} ${count === 1 ? one 
 const ago = (days) => (days <= 0 ? "hoy" : days === 1 ? "ayer" : `hace ${days} días`);
 // Los textos escritos a mano van en una sola línea y con un largo máximo.
 const line = (value, length = 80) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, length);
-const load = (weight, reps) => (weight > 0 ? `${formatTotal(weight)}×${reps}` : `${reps} reps sin carga`);
+const load = (weight, reps) => (weight > 0 ? `${formatWeight(weight)}×${reps}` : `${reps} reps sin carga`);
+const estimate = (pounds) => formatTotal(Math.round(fromPounds(pounds)));
 
 // Compara la mejor marca con lo que vino después. Sin carga (dominadas, por ejemplo) se comparan repeticiones.
 export function exerciseTrend(points, now = new Date()) {
@@ -103,7 +105,7 @@ function activityText(sessions, now) {
 
 function exerciseText({ name, side, muscleGroup, points, trend }) {
   const records = personalRecords(points);
-  const value = (point) => (trend.field === "maxReps" ? `${point.maxReps} reps sin carga` : `${load(point.weight, point.reps)} (estimado ${formatTotal(Math.round(point.estimatedOneRepMax))})`);
+  const value = (point) => (trend.field === "maxReps" ? `${point.maxReps} reps sin carga` : `${load(point.weight, point.reps)} (estimado ${estimate(point.estimatedOneRepMax)})`);
   const heaviest = trend.field === "maxReps" ? "" : ` Mayor carga: ${load(records.weight.maxWeight, records.weight.maxWeightReps)}.`;
   const latest = points.slice(-LIMITS.points).reverse().map((point) => `${day(point.date)} ${value(point)}, ${plural(point.setCount, "serie", "series")}`).join("; ");
   return `- ${line(name)}${SIDE_NAMES[side]} [${MUSCLE_GROUPS[muscleGroup] || "Otro"}] ${TREND_TEXT[trend.status](trend)}. Mejor marca: ${value(trend.best)} el ${day(trend.best.date)}.${heaviest} Últimas: ${latest}.`;
@@ -122,12 +124,12 @@ function monthsText(sessions, trends) {
   const name = (month) => new Intl.DateTimeFormat("es-CO", { month: "short", year: "numeric" }).format(new Date(Math.floor(month / 12), month % 12, 1));
   return months.map((month) => {
     const own = sessions.filter((session) => key(session.startedAt) === month), { sessions: count, sets } = overview(own);
-    const volume = own.reduce((sum, session) => sum + session.entries.reduce((total, entry) => total + entry.sets.reduce((lb, set) => lb + setVolume(set), 0), 0), 0);
+    const volume = own.reduce((sum, session) => sum + session.entries.reduce((total, entry) => total + entry.sets.reduce((all, set) => all + setVolume(set), 0), 0), 0);
     const best = trends.filter(({ trend }) => trend.field !== "maxReps").slice(0, LIMITS.monthExercises).flatMap(({ name: exercise, side, points }) => {
       const values = points.filter((point) => key(point.date) === month).map((point) => point.estimatedOneRepMax);
-      return values.length ? [`${line(exercise)}${SIDE_NAMES[side]} ${formatTotal(Math.round(Math.max(...values)))}`] : [];
+      return values.length ? [`${line(exercise)}${SIDE_NAMES[side]} ${estimate(Math.max(...values))}`] : [];
     });
-    return `- ${name(month)}: ${plural(count, "entrenamiento", "entrenamientos")}, ${plural(sets, "serie", "series")}, ${formatTotal(Math.round(volume))} lb de volumen. ${best.join(", ")}`.trim();
+    return `- ${name(month)}: ${plural(count, "entrenamiento", "entrenamientos")}, ${plural(sets, "serie", "series")}, ${volumeText(Math.round(volume))} de volumen. ${best.join(", ")}`.trim();
   }).join("\n");
 }
 
@@ -176,13 +178,14 @@ export function trainingSummary({ sessions, catalog, profile, routines = [], now
   const section = (title, text) => `## ${title}\n${text}`;
   return [
     `Fecha de hoy: ${new Intl.DateTimeFormat("es-CO", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(now)}`,
+    ...(weightUnit() === "lb" ? [] : [`Unidad de todos los pesos: ${unitName()} (${weightUnit()})`]),
     section("Perfil", profileText(profile)),
     section("Actividad", activityText(sessions, now)),
     ...(routines.length ? [section("Rutinas guardadas", routinesText(routines, sessions, now))] : []),
     section(`Series por grupo muscular (últimos ${WINDOW} días / ${WINDOW} anteriores / último día)`, muscleBalance(sessions, now).map(({ id, recent, previous, idle }) => `${MUSCLE_GROUPS[id]}: ${recent} / ${previous} / ${idle === null ? "sin registros" : ago(idle)}`).join("\n")),
     ...(trends.length ? [section("Ejercicios, del más reciente al más antiguo", trends.map(exerciseText).join("\n"))] : []),
     ...(sessions.length ? [section(`Últimos entrenamientos (peso×repeticiones; I y D son los lados)`, sessions.slice(0, LIMITS.sessions).map(sessionText).join("\n"))] : []),
-    ...(sessions.length ? [section("Por meses (el número junto a cada ejercicio es su mejor estimado del mes, en lb)", monthsText(sessions, trends))] : []),
+    ...(sessions.length ? [section(`Por meses (el número junto a cada ejercicio es su mejor estimado del mes, en ${weightUnit()})`, monthsText(sessions, trends))] : []),
     section("Catálogo de ejercicios disponibles", catalogText(catalog)),
   ].join("\n\n");
 }

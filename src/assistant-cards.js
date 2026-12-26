@@ -32,10 +32,11 @@ function readProfile(input) {
 }
 
 // Convierte la propuesta del modelo en algo que la app entiende, o null si no se puede usar.
+// `action.unit` es la unidad que tenía la app al preguntar; las propuestas anteriores a 1.19.0 no la llevan y son en libras.
 export function readProposal(action, catalog) {
   if (!isRecord(action) || !isRecord(action.input)) return null;
   const reason = reasonOf(action.input);
-  if (action.name === "proponer_plan") { const plan = readPlan(action.input, catalog); return plan && { type: "plan", reason, plan }; }
+  if (action.name === "proponer_plan") { const plan = readPlan(action.input, catalog, action.unit); return plan && { type: "plan", reason, plan }; }
   if (action.name === "ajustar_entrenamiento") { const changes = readChanges(action.input); return changes.length ? { type: "changes", reason, changes } : null; }
   if (action.name === "guardar_perfil") { const profile = readProfile(action.input); return Object.keys(profile).length ? { type: "profile", reason, profile } : null; }
   return null;
@@ -85,7 +86,7 @@ function changesCard({ changes }, turn, { catalog, session, lastEntry, canUndo }
   const resume = `<button class="ui-button" data-action="resume">Ir al entrenamiento</button>`;
   if (result && Array.isArray(applied)) return `${list(applied)}${done(result === "undone" ? "Cambios deshechos" : "Cambios aplicados")}${session ? resume : ""}${canUndo ? `<button class="ui-button-plain" data-action="assistant-undo" data-turn="${escapeHtml(turn.id)}">Deshacer</button>` : ""}`;
   if (!session) return `${list(changes.map((change) => ({ title: change.ejercicio })))}${footer("Ese entrenamiento ya no está en curso.")}`;
-  const { items, changed } = applyChanges(session, changes, { catalog, lastEntry, create: () => "nuevo" });
+  const { items, changed } = applyChanges(session, changes, { catalog, lastEntry, create: () => "nuevo", unit: turn.action.unit });
   return `${list(items)}${changed ? `<button class="ui-button" data-action="assistant-apply" data-turn="${escapeHtml(turn.id)}">Aplicar cambios</button>` : footer("No queda ningún cambio que se pueda aplicar.")}`;
 }
 
@@ -101,8 +102,8 @@ export function proposalHtml(turn, context) {
 }
 
 // Mientras llega: el motivo y los días que ya se pueden leer, sin botones.
-export function draftHtml(name, input, catalog) {
-  const plan = name === "proponer_plan" ? readPlan(input, catalog) : null;
+export function draftHtml(name, input, catalog, unit) {
+  const plan = name === "proponer_plan" ? readPlan(input, catalog, unit) : null;
   const label = { proponer_plan: "Preparando", ajustar_entrenamiento: "Preparando los cambios", guardar_perfil: "Un momento" }[name] || "Pensando";
   return `${paragraph(reasonOf(input))}${plan ? planRows(plan, true) : ""}<p class="chat-waiting">${label}<i></i><i></i><i></i></p>`;
 }

@@ -5,10 +5,10 @@ Un Cloudflare Worker pequeño que la app necesita para hablar con Claude sin lle
 | Archivo | Contenido |
 | --- | --- |
 | `src/index.js` | Acceso, límites, modelos y llamada a Claude con el SDK oficial. |
-| `src/prompt.js` | Instrucciones del asistente. |
+| `src/prompt.js` | Instrucciones del asistente, en libras o en kilogramos según lo que envíe la app (`unit`). |
 | `src/tools.js` | Lo que puede proponer: un plan, cambios en el entrenamiento en curso o datos del perfil. El servidor no ejecuta nada; la app lo muestra y la persona decide. |
 | `scripts/simulate.mjs` | Servidor local con respuestas simuladas. |
-| `scripts/check.mjs` | Cuatro preguntas a Claude de verdad con entrenamientos inventados, para comprobar que las propuestas llegan bien. **Gasta saldo**, unos centavos. |
+| `scripts/check.mjs` | Cinco preguntas a Claude de verdad con entrenamientos inventados, para comprobar que las propuestas llegan bien. **Gasta saldo**, unos centavos. |
 | `wrangler.jsonc` | Configuración de Cloudflare. Sin secretos. |
 
 | Tipo de pregunta | Modelo |

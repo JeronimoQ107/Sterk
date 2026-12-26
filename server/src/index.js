@@ -1,8 +1,8 @@
 // IA-01: servidor del asistente (Cloudflare Worker). Guarda la clave de Claude, comprueba el código de acceso y
 // pasa la respuesta a la app tal como llega. No guarda preguntas ni entrenamientos, y no los escribe en registros.
 import Anthropic from "@anthropic-ai/sdk";
-import { SYSTEM_PROMPT, TEXT_PROMPT } from "./prompt.js";
-import { TOOLS } from "./tools.js";
+import { SYSTEM_PROMPT, SYSTEM_PROMPT_KG, TEXT_PROMPT } from "./prompt.js";
+import { TOOLS, TOOLS_KG } from "./tools.js";
 
 // La app solo dice qué tipo de pregunta es; el modelo y sus límites se deciden aquí.
 export const MODELS = Object.freeze({
@@ -102,8 +102,10 @@ export async function handle(request, env, { fetch: apiFetch } = {}) {
   if (!messages) return json(400, "format", cors);
 
   // Las apps anteriores a 1.15.0 no saben mostrar propuestas: reciben las instrucciones de siempre, sin herramientas.
+  // Desde 1.19.0 la app dice si la persona usa kilogramos; el resumen ya llega en esa unidad y la propuesta debe volver en ella.
+  const kilos = input.unit === "kg";
   const abilities = input.actions === true
-    ? { system: SYSTEM_PROMPT, tools: TOOLS, tool_choice: { type: "auto", disable_parallel_tool_use: true } }
+    ? { system: kilos ? SYSTEM_PROMPT_KG : SYSTEM_PROMPT, tools: kilos ? TOOLS_KG : TOOLS, tool_choice: { type: "auto", disable_parallel_tool_use: true } }
     : { system: TEXT_PROMPT };
 
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, ...(env.ANTHROPIC_BASE_URL ? { baseURL: env.ANTHROPIC_BASE_URL } : {}), ...(apiFetch ? { fetch: apiFetch } : {}), maxRetries: 1 });

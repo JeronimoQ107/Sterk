@@ -1,8 +1,9 @@
 // UX-01 e IA-02: reglas de las rutinas guardadas y de lo que propone el asistente. Sin interfaz ni almacenamiento.
 // Lo que llega del modelo se revisa aquí entero: nombres contra el catálogo, números dentro de límites y nada más.
-import { DEFAULT_ENTRY, DEFAULT_EXERCISES, MUSCLE_GROUPS, isBodyweight, searchText } from "./data.js";
-import { formatNumber } from "./format.js";
+import { DEFAULT_EXERCISES, MUSCLE_GROUPS, isBodyweight, searchText } from "./data.js";
+import { weightText } from "./format.js";
 import { countsPart, parts, resetSet } from "./sets.js";
+import { raiseWeight, startingWeight, toPounds } from "./units.js";
 
 export const PLAN_LIMITS = Object.freeze({ days: 7, exercises: 15, sets: 10, reps: 100, weight: 2000, step: 50, name: 60, note: 600 });
 
@@ -11,8 +12,15 @@ const list = (value) => (Array.isArray(value) ? value.filter(isRecord) : []);
 const text = (value, length) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, length) : "");
 const number = (value) => (typeof value === "number" || (typeof value === "string" && value.trim()) ? Number(value) : NaN);
 const whole = (value, max) => (number(value) >= 1 ? Math.min(max, Math.round(number(value))) : null);
-// Los pesos se ajustan a los pasos de 2,5 lb de la app. Cero o ausente significa «sin peso definido».
-const pounds = (value, max) => (number(value) > 0 ? Math.min(max, Math.round(number(value) / 2.5) * 2.5) || null : null);
+// Los pesos se guardan en libras. Cero o ausente significa «sin peso definido».
+const pounds = (value, max) => (number(value) > 0 ? Math.min(max, number(value)) : null);
+// Lo que propone el modelo se redondea a un peso que existe. El campo dice la unidad: `peso_lb` o `peso_kg`, según la que tenía la app
+// al preguntar. Si llega el que no toca, se ignora: 60 no puede acabar siendo 60 lb cuando eran 60 kg (LOAD-02).
+const GRID = { lb: 2.5, kg: 0.25 };
+const proposed = (item, field, unit, max) => {
+  const value = number(item[`${field}_${unit}`]);
+  return value > 0 ? pounds(toPounds(Math.round(value / GRID[unit]) * GRID[unit], unit), max) : null;
+};
 
 /* ---------- Lectura de lo que propone el modelo ---------- */
 
@@ -24,10 +32,10 @@ export function matchExercise(name, catalog) {
 // La categoría (Push, Pull o Legs) de un ejercicio nuevo es la de los ejercicios de su mismo grupo.
 const categoryOf = (group) => DEFAULT_EXERCISES.find((exercise) => exercise.muscleGroup === group)?.category;
 
-function readTarget(item) {
+function readTarget(item, unit = "lb") {
   const reps = [whole(item.reps_min, PLAN_LIMITS.reps), whole(item.reps_max, PLAN_LIMITS.reps)].filter(Boolean);
   const [repsMin, repsMax] = reps.length ? [Math.min(...reps), Math.max(...reps)] : [null, null];
-  return { sets: whole(item.series, PLAN_LIMITS.sets), repsMin, repsMax, weight: pounds(item.peso_lb, PLAN_LIMITS.weight), step: pounds(item.subir_lb, PLAN_LIMITS.step) };
+  return { sets: whole(item.series, PLAN_LIMITS.sets), repsMin, repsMax, weight: proposed(item, "peso", unit, PLAN_LIMITS.weight), step: proposed(item, "subir", unit, PLAN_LIMITS.step) };
 }
 
 // `status`: "known" (está en el catálogo), "new" (se creará, porque la persona lo pidió por su nombre) o "unknown" (no se añade).
@@ -43,7 +51,7 @@ export function readExercise(item, catalog, name = item.ejercicio) {
 }
 
 // Convierte la propuesta en días con ejercicios. Sirve también con la propuesta a medio llegar; devuelve null si no hay nada que mostrar.
-export function readPlan(input, catalog) {
+export function readPlan(input, catalog, unit = "lb") {
   if (!isRecord(input)) return null;
   const days = list(input.dias).slice(0, PLAN_LIMITS.days).map((day, index) => {
     const seen = new Set();
@@ -51,7 +59,7 @@ export function readPlan(input, catalog) {
       const exercise = readExercise(item, catalog);
       if (!exercise || seen.has(nameKey(exercise.exercise))) return [];
       seen.add(nameKey(exercise.exercise));
-      const target = readTarget(item);
+      const target = readTarget(item, unit);
       return [{ ...exercise, ...target, sets: target.sets || 3, repsMin: target.repsMin || 8, repsMax: target.repsMax || 12 }];
     });
     return { name: text(day.nombre, PLAN_LIMITS.name).replace(/^d[ií]a\s*\d+\s*[·:.–-]\s*/i, "") || `Día ${index + 1}`, exercises };
@@ -78,7 +86,7 @@ export function resolveDays(days, create) {
 /* ---------- Textos ---------- */
 
 export const repsText = ({ repsMin, repsMax }) => (repsMin === repsMax ? `${repsMax}` : `${repsMin}–${repsMax}`);
-export const targetText = (item) => [`${item.sets} × ${repsText(item)}`, item.weight ? `${formatNumber(item.weight)} lb` : ""].filter(Boolean).join(" · ");
+export const targetText = (item) => [`${item.sets} × ${repsText(item)}`, item.weight ? weightText(item.weight) : ""].filter(Boolean).join(" · ");
 
 /* ---------- Rutinas guardadas ---------- */
 
@@ -163,9 +171,9 @@ export function exerciseDraft(item, last = null, since = 0) {
   const raise = newer && shouldRaise(lastSets, item);
   const weight = item.weight ?? null;
   const sets = Array.from({ length: item.sets }, (_, index) => {
-    const base = resetSet(lastSets ? lastSets[index] || lastSets.at(-1) : { weight: isBodyweight(item) ? 0 : DEFAULT_ENTRY.weight, reps: item.repsMin, completed: false });
+    const base = resetSet(lastSets ? lastSets[index] || lastSets.at(-1) : { weight: isBodyweight(item) ? 0 : startingWeight(), reps: item.repsMin, completed: false });
     parts(base).forEach((part) => {
-      if (raise) part.weight += item.step;
+      if (raise) part.weight = raiseWeight(part.weight, item.step);
       else if (!newer && weight !== null) part.weight = weight;
       part.reps = raise || !newer ? item.repsMin : Math.min(item.repsMax, Math.max(item.repsMin, part.reps));
     });
@@ -186,7 +194,7 @@ const hasMarks = (exercise) => exercise.sets.some((set) => parts(set).some((part
 
 // Aplica los cambios a una copia de la sesión y explica cada uno. Lo ya marcado o registrado nunca cambia.
 // `lastEntry(id, nombre)` devuelve el último registro del ejercicio; `create`, el identificador de uno nuevo.
-export function applyChanges(session, changes, { catalog, lastEntry = () => null, create = () => null }) {
+export function applyChanges(session, changes, { catalog, lastEntry = () => null, create = () => null, unit = "lb" }) {
   const result = structuredClone(session);
   const exercises = result.exercises;
   const current = exercises[result.exerciseIndex || 0];
@@ -197,7 +205,7 @@ export function applyChanges(session, changes, { catalog, lastEntry = () => null
     return exerciseDraft({ ...item, ...target, exerciseId }, lastEntry(exerciseId, item.exercise), target.weight ? Infinity : 0);
   };
   const items = changes.map((change) => {
-    const name = text(change.ejercicio, 50), index = find(name), exercise = exercises[index], target = readTarget(change);
+    const name = text(change.ejercicio, 50), index = find(name), exercise = exercises[index], target = readTarget(change, unit);
     const label = exercise?.exercise || matchExercise(name, catalog)?.name || name;
     const fail = (title, problem) => ({ title, problem });
 

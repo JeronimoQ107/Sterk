@@ -1,4 +1,4 @@
-// Prueba con Claude de verdad: GASTA SALDO (unos centavos). Hace cuatro preguntas con entrenamientos inventados y comprueba que
+// Prueba con Claude de verdad: GASTA SALDO (unos centavos). Hace cinco preguntas con entrenamientos inventados y comprueba que
 // las propuestas llegan y la app las entiende. Las respuestas quedan en server/prueba-real.md. Pide el código de acceso sin
 // mostrarlo ni guardarlo. Uso: npm --prefix server run check. Con «local» usa el servidor simulado (npm --prefix server start), sin gastar.
 import fs from "node:fs";
@@ -7,18 +7,20 @@ import { readProposal } from "../../src/assistant-cards.js";
 import { askAssistant, assistantUrl, checkCode, conversationMessages, replyCost, requestKind } from "../../src/assistant-client.js";
 import { applyChanges, exerciseDraft, targetText } from "../../src/routines.js";
 import { liveText, trainingSummary } from "../../src/training-summary.js";
+import { setWeightUnit, weightUnit } from "../../src/units.js";
 
 const LOCAL = process.argv.includes("local");
 const URL_SERVER = LOCAL ? assistantUrl("localhost") : assistantUrl("publicada");
 const ORIGIN = LOCAL ? "http://localhost:8083" : "https://jeronimoq107.github.io";
 const OUTPUT = new URL("../prueba-real.md", import.meta.url);
 
-// Cada paso continúa la conversación anterior, menos el último, que ocurre durante un entrenamiento.
+// Cada paso continúa la conversación anterior, menos los que ocurren durante un entrenamiento o cambian de unidad.
 const STEPS = [
   { question: "¿Cómo vuelvo a avanzar en Bench Press?", expect: null },
   { question: "Crea una rutina de tres días para mi semana", expect: "plan" },
   { question: "Quita el peso muerto y añade algo de hombro", expect: "plan" },
   { question: "La máquina de Lat Pulldown está ocupada, cámbiame el ejercicio", expect: "changes", live: true },
+  { question: "Prepárame un entrenamiento de empuje para hoy", expect: "plan", unit: "kg" },
 ];
 
 // Doce semanas de Push, Pull y Legs: todo sube poco a poco menos Bench Press, que se queda parado.
@@ -79,7 +81,7 @@ function describe(action, session) {
     return { type: "plan", problem: unknown.length ? `fuera del catálogo: ${unknown.join(", ")}` : "", text: [proposal.reason, ...proposal.plan.days.flatMap((day) => ["", `**${day.name}**`, ...day.exercises.map((item) => `- ${item.exercise}: ${targetText(item)}`)])].join("\n") };
   }
   if (proposal.type === "changes") {
-    const { items, changed } = applyChanges(session, proposal.changes, { catalog: DEFAULT_EXERCISES });
+    const { items, changed } = applyChanges(session, proposal.changes, { catalog: DEFAULT_EXERCISES, unit: action.unit });
     return { type: "changes", problem: changed ? "" : "ningún cambio se puede aplicar", text: [proposal.reason, "", ...items.map((item) => `- ${item.title}: ${item.problem || item.detail || ""}`)].join("\n") };
   }
   return { type: "profile", problem: "", text: JSON.stringify(proposal.profile) };
@@ -94,17 +96,18 @@ async function main() {
   console.log("Código correcto. Preguntando a Claude con entrenamientos inventados…\n");
 
   const now = new Date(), sessions = inventedSessions(now), turns = [];
-  const summary = trainingSummary({ sessions, catalog: DEFAULT_EXERCISES, profile: { goal: "strength", days: 3, minutes: 60 }, now });
+  const summarize = () => trainingSummary({ sessions, catalog: DEFAULT_EXERCISES, profile: { goal: "strength", days: 3, minutes: 60 }, now });
   let report = `# Prueba del asistente\n\n${now.toLocaleString("es")}. Entrenamientos inventados${LOCAL ? ", respuestas simuladas" : ""}.\n`, total = 0, failures = 0;
-  for (const [index, { question, expect, live }] of STEPS.entries()) {
+  for (const [index, { question, expect, live, unit = "lb" }] of STEPS.entries()) {
+    if (live || unit !== weightUnit()) turns.length = 0;
+    setWeightUnit(unit);
     const session = live ? liveSession(sessions) : null, turn = { question, reply: "", kind: requestKind(question, live ? "chat" : turns.at(-1)?.kind) }, start = Date.now();
-    if (live) turns.length = 0;
     turns.push(turn);
     console.log(`${index + 1}/${STEPS.length} ${question}`);
     // Un fallo aquí suele ser saldo, clave o un cambio en la API: no tiene sentido seguir gastando.
-    const { model, usage, action } = await askAssistant({ url: URL_SERVER, code, kind: turn.kind, summary, now: liveText(session), messages: conversationMessages(turns), onText: (piece) => { turn.reply += piece; }, fetch: fetchAsApp });
-    if (action) turn.action = action;
-    const seen = action ? describe(action, session) : { type: null, problem: "", text: turn.reply };
+    const { model, usage, action } = await askAssistant({ url: URL_SERVER, code, kind: turn.kind, unit, summary: summarize(), now: liveText(session), messages: conversationMessages(turns), onText: (piece) => { turn.reply += piece; }, fetch: fetchAsApp });
+    if (action) turn.action = { ...action, unit };
+    const seen = action ? describe(turn.action, session) : { type: null, problem: "", text: turn.reply };
     const problem = seen.problem || (seen.type !== expect ? `se esperaba ${expect ? `una propuesta (${expect})` : "texto"} y llegó ${seen.type || "texto"}` : "");
     const spent = replyCost(model, usage);
     total += spent; failures += problem ? 1 : 0;

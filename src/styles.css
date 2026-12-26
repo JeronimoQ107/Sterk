@@ -330,6 +330,7 @@ dialog.ui-sheet.closing::backdrop { animation: fade-out .24s both; }
 .ex-n { font-size: 1rem; font-weight: 600; }
 .ex-n small { margin-left: .15rem; font-size: .75rem; }
 .ex-prev { overflow: hidden; font-size: var(--size-sub); text-overflow: ellipsis; white-space: nowrap; }
+.ex-prev.long { font-size: .8125rem; font-stretch: 100%; letter-spacing: -.02em; } /* LOAD-02: un peso convertido, «102,06 × 12» */
 .weight-value, .reps-value { position: relative; height: 44px; padding: 0; border: 0; background: transparent; cursor: ns-resize; isolation: isolate; touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .weight-value::before, .reps-value::before { content: ""; position: absolute; inset: 0; border-radius: var(--radius-small); background: var(--surface-2); transition: opacity .2s; }
 /* El fondo abierto ya tiene su tamaño; al deslizar solo aparece. */

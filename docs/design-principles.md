@@ -62,7 +62,7 @@ Es la referencia del resto de la app. Maqueta aprobada en la revisión del 2026-
 - Barra superior: `‹ Push` (volver), `2 de 4 · 1:38:27` en el centro y `⋯` con Añadir ejercicio, Editar entrenamiento, Registrar por lado y Finalizar.
 - Debajo, un segmento por ejercicio: hecho, actual o pendiente. Sustituye a las pestañas numeradas y a Anterior/Siguiente duplicados.
 - Título grande con el ejercicio y, debajo, grupo muscular y series hechas ("Pecho · 2 de 3 series").
-- Una lista agrupada con columnas **Serie · Anterior · lb · Reps · ✓**. "Anterior" muestra el resultado de esa misma serie la última vez (`60 × 8`).
+- Una lista agrupada con columnas **Serie · Anterior · lb o kg · Reps · ✓**. "Anterior" muestra el resultado de esa misma serie la última vez (`60 × 8`).
 - Las series hechas muestran el marcador relleno en `--accent-fill`; sus campos pierden el fondo.
 - Última fila de la lista: "Añadir serie" en `--accent`.
 - Por lado: cada serie se divide en dos filas, I y D, con un marcador cada una. Sin casilla de "ambos".
@@ -77,7 +77,8 @@ Es la referencia del resto de la app. Maqueta aprobada en la revisión del 2026-
 - En el detalle, «Repetir entrenamiento» es el botón relleno. «Corregir» va en la cabecera de cada ejercicio, en `--accent`, y abre una hoja con las series como campos; nada cambia hasta «Guardar cambios».
 - Si una hoja tiene una lista larga, se desplaza la lista (`sheet-form-list`) y los botones quedan a la vista.
 - Al terminar, una fila por ejercicio dice qué cambió frente a la última vez. Solo una mejora va en `--accent`; bajar no se marca en rojo ni se comenta.
-- Peso del cuerpo: `× 12`, o `+25 × 8` con peso añadido; la columna pasa de `lb` a `+ lb`.
+- Peso del cuerpo: `× 12`, o `+25 × 8` con peso añadido; la columna pasa de `lb` a `+ lb` (o de `kg` a `+ kg`).
+- Los pesos convertidos son más largos (`102,06 × 12`): comprueba en 375 px que las repeticiones se leen enteras.
 
 ## Asistente (IA-01)
 

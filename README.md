@@ -25,6 +25,7 @@ Abre `http://127.0.0.1:8083`. Las pruebas usan almacenamiento y entorno simulado
 - Duración automática y finalización explícita del entrenamiento. Registrar el último ejercicio deja abierta la sesión.
 - Historial por entrenamiento, con corrección de series, cambio de fecha y la opción de repetirlo o guardarlo como rutina.
 - Al terminar, cada ejercicio se compara con la última vez que se hizo.
+- Pesos en libras o kilogramos, a elegir en Ajustes; cambiar de unidad no modifica los registros.
 - Ejercicios con el peso del cuerpo: solo se anota el peso añadido.
 - Recordatorio de copia de seguridad, que en el iPhone se guarda con el menú Compartir.
 - Progreso por 30 días, 90 días o todo el historial; análisis bilateral o por lado; gráficas de rendimiento estimado, volumen y repeticiones.
@@ -51,6 +52,7 @@ src/snapshots.js           Copias automáticas antes de cada versión (IndexedDB
 src/version.js             Versión de la app
 src/backup.js              Recordatorio y entrega de la copia (Compartir o descarga)
 src/history-edit.js        Corrección de series de un entrenamiento guardado
+src/units.js               Libras o kilogramos: conversión de lo guardado a lo que se ve
 src/sets.js                Series, lados y totales
 src/progress.js            Cálculos de progreso
 src/dashboard.js           Inicio, Ajustes y Progreso
