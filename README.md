@@ -1,6 +1,6 @@
 # Sterk
 
-PWA personal para registrar entrenamientos desde un iPhone con pocos toques. Versión actual: **1.17.0**. HTML, CSS y JavaScript vanilla, con datos locales en el navegador.
+PWA personal para registrar entrenamientos desde un iPhone con pocos toques. Versión actual: **1.18.0**. HTML, CSS y JavaScript vanilla, con datos locales en el navegador.
 
 ## Ejecutar y comprobar
 
@@ -67,6 +67,7 @@ src/routine-view.js        Rutinas en Inicio y su pantalla
 src/styles.css             Diseño para móvil
 tests/                     Pruebas automatizadas
 scripts/serve.cjs          Servidor local
+scripts/ilustraciones.mjs  Actualiza en el service worker la lista de ilustraciones
 server/                    Servidor del asistente (Cloudflare Worker), con sus dependencias y pruebas
 AGENTS.md                  Instrucciones comunes para agentes (Codex y Claude Code)
 CLAUDE.md                  Importa AGENTS.md y añade notas de Claude Code
